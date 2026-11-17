@@ -20,8 +20,8 @@ class BudgetCommonMonitoring(models.AbstractModel):
     amount_type = fields.Selection(
         selection=lambda self: (
             [("10_budget", "Budget")]
-            + [("11_forward_in", "Forward Balance In")]
-            + [("12_forward_out", "Forward Balance Out")]
+            + [("11_forward_in", "Forward In")]
+            + [("12_forward_out", "Forward Out")]
             + self._get_budget_amount_type()
         ),
         string="Type",

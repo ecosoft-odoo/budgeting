@@ -3028,7 +3028,6 @@ class TestBudgetControl(get_budget_common_class()):
         self.assertEqual(line.to_analytic_account_id, self.costcenter1)
         res = forward.preview_budget_balance_forward_info()
         info = self.env[res["res_model"]].with_context(**res["context"]).create({})
-        self.assertFalse(info.open_commitment)
         info.action_budget_balance_forward()
         self.assertEqual(forward.state, "done")
         with self.assertRaisesRegex(UserError, "cannot change"):

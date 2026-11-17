@@ -152,9 +152,9 @@ class BudgetBalanceForward(models.Model):
 
     def _prepare_vals_forward(self):
         """One line for each analytic of the active budget control sheets of
-        the period, with its available balance. The commitments forwarded from
-        the period no longer consume it, so the balance carries their budget
-        with them."""
+        the period, with its available balance. Forwarded commitments take
+        their budget with them, so the balance is the same before or after
+        they are forwarded."""
         self.ensure_one()
         forward = self.with_context(budget_period_ids=self.from_budget_period_id.ids)
         # Analyic Account from budget control sheet of the previous year
@@ -234,35 +234,6 @@ class BudgetBalanceForward(models.Model):
             if messages:
                 raise UserError("\n".join(messages))
 
-    def _get_open_commitment(self):
-        """Commitments still in the source period on the analytics of the
-        lines: forwarded first, the balance carries their budget too."""
-        self.ensure_one()
-        # The monitoring is a view of the budget moves
-        self.env.flush_all()
-        groups = (
-            self.env["budget.monitor.report"]
-            .sudo()
-            ._read_group(
-                [
-                    ("budget_period_id", "=", self.from_budget_period_id.id),
-                    (
-                        "analytic_account_id",
-                        "in",
-                        self.forward_line_ids.analytic_account_id.ids,
-                    ),
-                    (
-                        "amount_type",
-                        "not in",
-                        ("10_budget", "11_forward_in", "12_forward_out", "80_actual"),
-                    ),
-                ],
-                [],
-                ["amount:sum"],
-            )
-        )
-        return -(groups[0][0] or 0.0) if groups else 0.0
-
     def preview_budget_balance_forward_info(self):
         self.ensure_one()
         self._check_forward_targets()
@@ -278,7 +249,6 @@ class BudgetBalanceForward(models.Model):
             "target": "new",
             "context": {
                 "default_forward_id": self.id,
-                "default_open_commitment": self._get_open_commitment(),
                 "default_forward_info_line_ids": [
                     Command.create(vals) for vals in forward_vals
                 ],
@@ -309,16 +279,8 @@ class BudgetBalanceForward(models.Model):
         )
         # Sum amount of the same analytic, and return as list
         res = dict(Counter(res_a) + Counter(res_b))
-        period = self.to_budget_period_id
-        commits = self.env["budget.commit.forward.line"]._get_commit_forward_in_map(
-            period.ids, list(res)
-        )
         return [
-            {
-                "analytic_account_id": analytic_id,
-                "initial_available": amount,
-                "initial_commit": commits[period.id, analytic_id],
-            }
+            {"analytic_account_id": analytic_id, "initial_available": amount}
             for analytic_id, amount in res.items()
         ]
 

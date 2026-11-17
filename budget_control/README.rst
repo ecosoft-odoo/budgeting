@@ -339,24 +339,29 @@ Followings are sample steps to start with,
 
    - **Forward Budget Commitment** carries the open commitments to the
      period, on the analytic each continues as (editable by line, e.g.
-     to carry some documents elsewhere) and their Forward Dimensions. A
-     commitment not used in that period is carried again by the next
-     one.
+     to carry some documents elsewhere) and their Forward Dimensions.
+     Each commitment takes its budget, with its KPI, along: it leaves
+     the period of the commitment (Forward Out) and enters the target
+     period (Forward In), so the commitment does not use the budget
+     planned there. A commitment not used in that period is carried
+     again by the next one.
    - **Forward Budget Balance** carries the available balance of each
-     analytic, after the commitments are forwarded: their budget comes
-     with them. Its preview warns of commitments still in the period.
-     Adjust the amounts or remove lines that must lapse before
+     analytic. Adjust the amounts or remove lines that must lapse before
      completing the forward. Once done, the balance leaves the source
-     period (Forward Balance Out) and enters the target period (Forward
-     Balance In), as the Opening Balance of the target Budget Control
-     Sheet: it is available at once, on top of the budget planned on the
-     sheet. Budget Monitoring shows both, and the Net Budget of each
-     period (Budget + Forward In - Forward Out).
+     period (Forward Out) and enters the target period (Forward In): it
+     is available at once, on top of the budget planned on the sheet.
+
+   Both forwards run in any order: forwarding commitments does not
+   change the available balance of a period, as their budget leaves with
+   them. The budget control sheet and Budget Monitoring show Forward In,
+   Forward Out and the Net Budget of each period (Budget + Forward In -
+   Forward Out).
+
    - Create the target-period Budget Plan. It takes the yearly analytics
      of the period and the continuing ones budgeted the period before,
      and shows their Forward Balance next to their New Budget.
 
-   The Opening Balance has no KPI: a period controlled by Analytic & KPI
+   A forwarded balance has no KPI: a period controlled by Analytic & KPI
    still needs the budget of each KPI on its sheet.
 
    Lifetime analytics are not carried forward: their commitments and
@@ -448,12 +453,15 @@ to ``_get_sql()``. Branches without plan columns select
 in the order of their keys, e.g. ``30_po_commit`` before ``80_actual``:
 a commitment takes a key before ``80_``. Its ``amount_group`` sums the
 types up as Net Budget (``_get_net_budget_amount_types()``: the budget,
-plus the balance forwarded in, less the one forwarded out), Commitment
+plus the budget forwarded in, less the one forwarded out), Commitment
 (any other type) and Actual: the three add up to the available budget. A
-done balance forward is a double entry, ``12_forward_out`` in its source
-period and ``11_forward_in`` in its target period
-(``_get_forward_balance_sql()``), so the Net Budgets of all periods add
-up to what was allocated.
+done forward is a double entry, ``12_forward_out`` in its source period
+and ``11_forward_in`` in its target period: the balance of a balance
+forward line (``_get_forward_balance_sql()``), and the commitment of a
+commitment forward line, with its KPI (``_get_forward_commit_sql()``).
+The Net Budgets of all periods add up to what was allocated, and
+forwarding a commitment leaves the available budget of both periods as
+it was.
 
 Bug Tracker
 ===========

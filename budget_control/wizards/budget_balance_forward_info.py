@@ -24,11 +24,6 @@ class BudgetBalanceForwardInfo(models.TransientModel):
     currency_id = fields.Many2one(
         related="forward_id.currency_id",
     )
-    open_commitment = fields.Monetary(
-        readonly=True,
-        help="Commitments still in the source period on the analytics: once "
-        "forwarded, the balance carries their budget too.",
-    )
 
     def action_budget_balance_forward(self):
         self.ensure_one()
@@ -59,22 +54,8 @@ class BudgetBalanceForwardInfoLine(models.TransientModel):
     initial_available = fields.Monetary(
         readonly=True,
     )
-    initial_commit = fields.Monetary(
-        string="Initial Commitment",
-        readonly=True,
-        help="Commitments the done commitment forwards carried to the analytic "
-        "in the period.",
-    )
-    amount_balance = fields.Monetary(
-        string="Balance",
-        compute="_compute_amount_balance",
-    )
     currency_id = fields.Many2one(
         comodel_name="res.currency",
         related="forward_info_id.currency_id",
         readonly=True,
     )
-
-    def _compute_amount_balance(self):
-        for rec in self:
-            rec.amount_balance = rec.initial_available - rec.initial_commit

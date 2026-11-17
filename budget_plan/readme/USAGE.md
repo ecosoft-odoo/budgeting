@@ -1,9 +1,10 @@
 1.  Menu \> Budgeting \> Budget Planning \> Budget Plan, create a plan for a
     fiscal Budget Period.
 2.  Add the analytic accounts with **Get All Analytic Accounts** or by hand,
-    and enter their New Budget. The Forward Balance of the period is added
-    to the Allocated amount of the line; the Budget Control Sheet plans the
-    New Budget, the Forward Balance being its Opening Balance. Confirming the plan adds the yearly analytics
+    and enter their New Budget. The Forward In of the period, the balances
+    and the commitments with their budget carried in by the done forwards,
+    is added to the Allocated amount of the line; the Budget Control Sheet
+    plans the New Budget and shows the Forward In next to it. Confirming the plan adds the yearly analytics
     of its period, and the analytics without Budget Period open in it that
     are dated or had a Budget Control Sheet the period before.
 3.  Confirm the plan, then click **Create/Update Budget Control** to create
@@ -11,10 +12,10 @@
 
 A plan line can be allocated by dimension with its **Details** button,
 e.g. Department 1 gets Fund A 100 and Fund B 50 (accounts of plans
-without Control Budget): they allocate its New Budget and Forward
-Balance, the New Budget being their sum less the forward balance, and
-its Budget Control Sheet stays one for the analytic account. A forward
-balance completed after them is left Unallocated: the plan is confirmed,
+without Control Budget): they allocate its New Budget and Forward In,
+the New Budget being their sum less the Forward In, and its Budget
+Control Sheet stays one for the analytic account. A forward completed
+after them is left Unallocated: the plan is confirmed,
 and its sheets created or updated, once the details allocate it. A detail may leave out the
 account of a plan, e.g. Fund A and Fund A / Type 1: documents match the
 detail with exactly their accounts, Fund A without a type or Fund A /

@@ -337,10 +337,6 @@
                                         widget="boolean_toggle"
                                         readonly="state != 'draft'"
                                     />
-                                    <field
-                                        name="init_budget_commit"
-                                        readonly="state != 'draft'"
-                                    />
                                 </group>
                                 <group>
                                     <field

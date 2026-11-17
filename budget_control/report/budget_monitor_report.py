@@ -155,6 +155,7 @@ class BudgetMonitorReport(models.Model):
             ),
             self._get_consumed_sql("80_actual", self._where_actual()),
             SQL("(%s)", self._select_forward_balance()),
+            SQL("(%s)", self._select_forward_commit()),
         ]
 
     @api.model
@@ -250,6 +251,80 @@ class BudgetMonitorReport(models.Model):
             INNER JOIN account_analytic_account forward_analytic
                 ON forward_analytic.id = {analytic}
             WHERE forward.state = 'done' AND {amount} != 0
+            """,
+            amount_type=amount_type,
+        )
+
+    @api.model
+    def _select_forward_commit(self) -> SQL:
+        """Budgets of the commitments of the done commitment forwards: out of
+        the period of each commitment, and into the target period, with its
+        KPI.
+
+        A commitment carries its budget with it, so forwarding it does not
+        change the available balance of either period: a balance forward
+        carries the same amount whether it runs before or after it."""
+        return SQL(" UNION ALL ").join(
+            [
+                self._get_forward_commit_sql(
+                    "12_forward_out",
+                    14000000000,
+                    "line.analytic_account_id",
+                    "-line.amount_commit",
+                    "line.date_commit",
+                    "NULL::integer AS source_period_id, "
+                    "line.company_id AS source_company_id",
+                ),
+                self._get_forward_commit_sql(
+                    "11_forward_in",
+                    12000000000,
+                    "line.to_analytic_account_id",
+                    "line.amount_commit",
+                    "to_period.bm_date_from",
+                    "to_period.id AS source_period_id, "
+                    "NULL::integer AS source_company_id",
+                ),
+            ]
+        )
+
+    @api.model
+    def _get_forward_commit_sql(
+        self, amount_type, id_offset, analytic, amount, date, source
+    ) -> SQL:
+        """Rows of ``amount_type`` of the done commitment forwards: ``amount``
+        on ``analytic`` on ``date`` (SQL code), in the period of ``source``
+        (SQL code of the source_period_id and source_company_id columns)."""
+        extra_columns = self._select_forward_balance_extra()
+        extra_columns[95] = source
+        extra_select = ", ".join(extra_columns[key] for key in sorted(extra_columns))
+        return SQL(
+            f"""
+            SELECT
+                {id_offset} + line.id AS id,
+                'budget.commit.forward.line,' || line.id AS res_id,
+                line.kpi_id,
+                {analytic} AS analytic_account_id,
+                forward_analytic.plan_id AS analytic_plan,
+                {date} AS date,
+                %(amount_type)s AS amount_type,
+                {amount} AS amount,
+                NULL::integer AS product_id,
+                NULL::integer AS account_id,
+                forward.name AS reference,
+                line.document_name AS source_document,
+                NULL::char AS budget_state,
+                FALSE AS fwd_commit,
+                company.name::text AS companies,
+                TRUE AS active,
+                {extra_select}
+            FROM budget_commit_forward_line line
+            INNER JOIN budget_commit_forward forward ON forward.id = line.forward_id
+            INNER JOIN budget_period to_period
+                ON to_period.id = forward.to_budget_period_id
+            INNER JOIN account_analytic_account forward_analytic
+                ON forward_analytic.id = {analytic}
+            LEFT JOIN res_company company ON company.id = line.company_id
+            WHERE forward.state = 'done' AND line.amount_commit != 0
             """,
             amount_type=amount_type,
         )

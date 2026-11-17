@@ -78,11 +78,6 @@ class BudgetControl(models.Model):
         precompute=True,
         required=True,
     )
-    init_budget_commit = fields.Boolean(
-        string="Initial Budget By Commitment",
-        help="If checked, the newly created budget control sheet will has "
-        "initial budget equal to current budget commitment of its year.",
-    )
     company_ids = fields.Many2many(
         comodel_name="res.company",
         relation="budget_control_company_rel",
@@ -125,15 +120,16 @@ class BudgetControl(models.Model):
         help="Sum of amount plan: the new budget of the period.",
     )
     amount_forward_in = fields.Monetary(
-        string="Opening Balance",
+        string="Forward In",
         compute="_compute_budget_info",
-        help="Available budget carried in from a completed forward balance, "
-        "on top of the budget of the period.",
+        help="Budget carried in from another period, on top of the budget of "
+        "the period: the balance of done balance forwards and the commitments "
+        "of done commitment forwards.",
     )
     amount_net_budget = fields.Monetary(
         string="Net Budget",
         compute="_compute_budget_info",
-        help="Net Budget = Budget + Opening Balance - Forward Out.",
+        help="Net Budget = Budget + Forward In - Forward Out.",
     )
     amount_forward_out = fields.Monetary(
         string="Forward Out",
@@ -456,46 +452,6 @@ class BudgetControl(models.Model):
             ]
             rec.update(BudgetPeriod.get_budget_info_from_dataset(query, dataset))
 
-    def _get_lines_init_date(self):
-        self.ensure_one()
-        init_date = min(self.line_ids.mapped("date_from"))
-        return self.line_ids.filtered(
-            lambda line, init_date=init_date: line.date_from == init_date
-        )
-
-    def do_init_budget_commit(self, init):
-        """Initialize budget with current commitment amount."""
-        for bc in self:
-            bc.update({"init_budget_commit": init})
-            if not init or not bc.init_budget_commit or not bc.line_ids:
-                continue
-            min(bc.line_ids.mapped("date_from"))
-            lines = bc._get_lines_init_date()
-            for line in lines:
-                query_data = bc.budget_period_id._get_budget_avaiable(
-                    bc.analytic_account_id.id, line.template_line_id
-                )
-                # Get init commit amount only
-                # Those of the period of the sheet only
-                balance_commit = sum(
-                    q["amount"]
-                    for q in query_data
-                    if q["amount"] is not None
-                    and q["budget_period_id"] == bc.budget_period_id.id
-                    and q["amount_type"]
-                    not in [
-                        "10_budget",
-                        "11_forward_in",
-                        "12_forward_out",
-                        "80_actual",
-                    ]
-                )
-                line.update({"amount": abs(balance_commit)})
-
-    @api.onchange("init_budget_commit")
-    def _onchange_init_budget_commit(self):
-        self.do_init_budget_commit(self.init_budget_commit)
-
     def _check_budget_amount(self):
         for rec in self:
             # Check plan vs released
@@ -648,8 +604,7 @@ class BudgetControl(models.Model):
         # Delete the existing budget lines
         self.mapped("line_ids").unlink()
 
-        # Create the new budget lines and Reset the carry over budget
-        self.write({"init_budget_commit": False})
+        # Create the new budget lines
         self.env["budget.control.line"].create(items)
 
     def _get_domain_budget_monitoring(self):

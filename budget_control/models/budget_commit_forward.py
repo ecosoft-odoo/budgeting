@@ -187,11 +187,16 @@ class BudgetCommitForward(models.Model):
                 if analytic.budget_control_scope == "lifetime":
                     continue
                 dimensions = AnalyticAccount.browse(ids - analytic_ids)
+                moves = doc[doc._budget_field()].filtered(
+                    lambda move, analytic=analytic: move.analytic_account_id == analytic
+                )
                 value_dict.append(
                     {
                         "forward_id": self.id,
                         "analytic_account_id": analytic.id,
                         "analytic_percent": percent / 100,
+                        "company_id": doc[doc._doc_rel].company_id.id,
+                        "kpi_id": moves.kpi_id[:1].id,
                         "res_model": res_model,
                         "res_id": doc.id,
                         "document_id": f"{doc._name},{doc.id}",
@@ -422,8 +427,19 @@ class BudgetCommitForward(models.Model):
         done._do_forward_commit(reverse=True)
         return done
 
+    def _refresh_amount_commit(self):
+        """The lines carry what is left of their commitments, e.g. after a
+        bill since the review: their budget moves with them."""
+        for line in self.sudo().forward_line_ids:
+            amount = (line.document_id.amount_commit or {}).get(
+                line._get_budget_row_key(), 0.0
+            )
+            if line.amount_commit != amount:
+                line.amount_commit = amount
+
     def action_budget_commit_forward(self):
         self._check_forward_targets()
+        self._refresh_amount_commit()
         self._do_forward_commit()
         self.write({"state": "done"})
         self._recompute_budget_move()
@@ -481,6 +497,18 @@ class BudgetCommitForwardLine(models.Model):
     )
     analytic_percent = fields.Float(
         readonly=True,
+    )
+    company_id = fields.Many2one(
+        comodel_name="res.company",
+        readonly=True,
+        help="Company of the document: the budget of the commitment leaves "
+        "the period of this company.",
+    )
+    kpi_id = fields.Many2one(
+        comodel_name="budget.kpi",
+        string="KPI",
+        readonly=True,
+        help="KPI of the commitment, which its budget keeps.",
     )
     dimension_ids = fields.Many2many(
         comodel_name="account.analytic.account",
@@ -565,8 +593,8 @@ class BudgetCommitForwardLine(models.Model):
 
     @api.model
     def _get_commit_forward_in_map(self, period_ids, analytic_ids):
-        """Commitments the done forwards carried to the analytics,
-        ``{(period id, analytic id): amount}``."""
+        """Commitments, with their budget, the done forwards carried to the
+        analytics, ``{(period id, analytic id): amount}``."""
         result = defaultdict(float)
         groups = self.sudo()._read_group(
             [

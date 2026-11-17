@@ -197,8 +197,8 @@ class BudgetPlan(models.Model):
                 ).sorted("id")[-1:]
             if not budget_control:
                 continue
-            # The sheet plans the new budget: the forward balance of the
-            # period is its opening balance, on top of it
+            # The sheet plans the new budget: the budget forwarded in comes
+            # on top of it
             if (
                 float_compare(
                     budget_control.allocated_amount,
@@ -374,7 +374,7 @@ class BudgetPlan(models.Model):
                     )
                 )
             # Released is allocated plus the current transfers. Allocated is
-            # computed directly from New Budget + Forward Balance.
+            # computed directly from New Budget + Forward In.
             if line.released_amount != released_amount:
                 line.released_amount = released_amount
 
@@ -563,7 +563,7 @@ class BudgetPlanLine(models.Model):
     allocated_amount = fields.Monetary(
         string="Allocated",
         compute="_compute_allocated_amount",
-        help="New Budget + Forward Balance available for allocation.",
+        help="New Budget + Forward In available for allocation.",
     )
     released_amount = fields.Monetary(string="Released")
     amount = fields.Monetary(
@@ -571,14 +571,14 @@ class BudgetPlanLine(models.Model):
         compute="_compute_amount",
         store=True,
         readonly=False,
-        help="Budget of the period, without the forward balance. With details, "
-        "their sum less the forward balance when they change.",
+        help="Budget of the period, without the budget forwarded in. With "
+        "details, their sum less the Forward In when they change.",
     )
     amount_unallocated = fields.Monetary(
         string="Unallocated",
         compute="_compute_allocated_amount",
         help="Part of the allocated amount the details do not allocate, e.g. a "
-        "forward balance completed after them.",
+        "forward completed after them.",
     )
     detail_ids = fields.One2many(
         comodel_name="budget.plan.line.detail",
@@ -590,9 +590,10 @@ class BudgetPlanLine(models.Model):
     )
     plan_state = fields.Selection(related="plan_id.state")
     amount_forward_in = fields.Monetary(
-        string="Forward Balance",
+        string="Forward In",
         compute="_compute_amount_forward_in",
-        help="Available budget carried in from a completed forward balance.",
+        help="Budget carried in by the done forwards: the balances, and the "
+        "commitments with their budget.",
     )
     amount_consumed = fields.Monetary(string="Consumed")
     company_ids = fields.Many2many(
@@ -807,7 +808,7 @@ class BudgetPlanLine(models.Model):
 
     @api.depends("detail_ids.amount")
     def _compute_amount(self):
-        # The details allocate the forward balance too: one completed after
+        # The details allocate the Forward In too: a forward completed after
         # them is left unallocated, and does not change the new budget
         for rec in self.filtered("detail_ids"):
             rec.amount = max(
@@ -822,7 +823,7 @@ class BudgetPlanLine(models.Model):
                 raise UserError(
                     self.env._(
                         "The details of %(analytic)s leave %(amount)s unallocated: "
-                        "allocate its New Budget and Forward Balance.",
+                        "allocate its New Budget and Forward In.",
                         analytic=line.analytic_account_id.display_name,
                         amount=format_amount(
                             self.env, line.amount_unallocated, currency
@@ -852,13 +853,15 @@ class BudgetPlanLine(models.Model):
     def _compute_amount_forward_in(self):
         period_ids = self.mapped("budget_period_id").ids
         analytic_ids = self.mapped("analytic_account_id").ids
-        amounts = self.env["budget.balance.forward.line"]._get_forward_balance_map(
+        balances = self.env["budget.balance.forward.line"]._get_forward_balance_map(
+            period_ids, analytic_ids
+        )
+        commits = self.env["budget.commit.forward.line"]._get_commit_forward_in_map(
             period_ids, analytic_ids
         )
         for rec in self:
-            rec.amount_forward_in = amounts[
-                (rec.budget_period_id.id, rec.analytic_account_id.id)
-            ]
+            key = (rec.budget_period_id.id, rec.analytic_account_id.id)
+            rec.amount_forward_in = balances[key] + commits[key]
 
     @api.depends("amount", "amount_forward_in", "detail_ids.amount")
     def _compute_allocated_amount(self):

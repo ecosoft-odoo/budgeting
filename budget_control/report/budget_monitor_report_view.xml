@@ -67,12 +67,12 @@
                 />
                 <filter
                     name="forward_balance_in"
-                    string="Forward Balance In"
+                    string="Forward In"
                     domain="[('amount_type', '=', '11_forward_in')]"
                 />
                 <filter
                     name="forward_balance_out"
-                    string="Forward Balance Out"
+                    string="Forward Out"
                     domain="[('amount_type', '=', '12_forward_out')]"
                 />
                 <separator orientation="vertical" />

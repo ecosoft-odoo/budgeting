@@ -79,7 +79,11 @@ class TestBudgetControlPurchase(get_budget_common_class()):
             ._read_group(
                 [
                     ("analytic_account_id", "in", analytics.ids),
-                    ("amount_type", "not in", ("10_budget", "12_forward_out")),
+                    (
+                        "amount_type",
+                        "not in",
+                        ("10_budget", "11_forward_in", "12_forward_out"),
+                    ),
                 ],
                 ["budget_period_id", "analytic_account_id", "amount_type"],
                 ["amount:sum"],
@@ -873,18 +877,19 @@ class TestBudgetControlPurchase(get_budget_common_class()):
         )
 
     @freeze_time("2001-02-01")
-    def test_12_balance_forward_carries_commitment_budget(self):
-        """Once its commitments are forwarded, the balance of a period carries
-        their budget too: the next period has it for them, and the preview
-        warns of the commitments not forwarded yet."""
+    def test_12_forwards_in_any_order(self):
+        """A forwarded commitment takes its budget, with its KPI, along: the
+        balance of a period is the same before or after its commitments are
+        forwarded, so the two forwards run in any order. A commitment billed
+        since the review of its forward carries what is left of it."""
         self.budget_control.action_submit()
         self.budget_control.action_done()
         purchase = self._create_purchase(
             [
                 {
                     "product_id": self.product1,
-                    "product_qty": 1,
-                    "price_unit": 300,
+                    "product_qty": 3,
+                    "price_unit": 100,
                     "analytic_distribution": {str(self.costcenter1.id): 100},
                 }
             ]
@@ -899,29 +904,82 @@ class TestBudgetControlPurchase(get_budget_common_class()):
                 "to_budget_period_id": period2.id,
             }
         )
+        Monitor = self.env["budget.monitor.report"].sudo()
 
-        def review():
+        def preview():
             balance.action_review_budget_balance()
             res = balance.preview_budget_balance_forward_info()
             info = self.env[res["res_model"]].with_context(**res["context"]).create({})
-            info_line = info.forward_info_line_ids.filtered(
+            return info.forward_info_line_ids.filtered(
                 lambda info_line: info_line.analytic_account_id == self.costcenter1
             )
-            return info, info_line
 
-        # Before the commitments, the balance leaves their budget
-        info, info_line = review()
-        self.assertEqual(info.open_commitment, 300.0)
-        self.assertEqual(info_line.initial_available, 2100.0)
+        def get_amounts(period, groupby="amount_type", domain=()):
+            self.env.flush_all()
+            self.env.invalidate_all()
+            domain = [
+                ("analytic_account_id", "=", self.costcenter1.id),
+                ("budget_period_id", "=", period.id),
+                *domain,
+            ]
+            return {
+                key: amount
+                for key, amount in Monitor._read_group(
+                    domain, [groupby], ["amount:sum"]
+                )
+                if amount
+            }
+
+        def get_balance(period):
+            return self.costcenter1.with_context(
+                budget_period_ids=period.ids
+            ).amount_balance
+
+        # The balance leaves the open commitment, forwarded or not
+        self.assertEqual(preview().initial_available, 2100.0)
         balance.action_draft()
-        self._forward_commitments(period2).action_budget_commit_forward()
-        info, info_line = review()
-        self.assertFalse(info.open_commitment)
+        commit_forward = self._forward_commitments(period2)
+        self.assertEqual(commit_forward.forward_line_ids.amount_commit, 300.0)
+        # Billed 1 unit before the forward completes: 200 is left to carry
+        purchase.action_create_invoice()
+        bill = purchase.invoice_ids.with_context(check_move_validity=False)
+        bill.invoice_line_ids.quantity = 1
+        bill.invoice_date = bill.date
+        bill.action_post()
+        commit_forward.action_budget_commit_forward()
+        self.assertEqual(commit_forward.forward_line_ids.amount_commit, 200.0)
+        info_line = preview()
+        self.assertEqual(info_line.initial_available, 2100.0)
+        info_line.forward_info_id.action_budget_balance_forward()
         self.assertEqual(
-            (
-                info_line.initial_available,
-                info_line.initial_commit,
-                info_line.amount_balance,
-            ),
-            (2400.0, 300.0, 2100.0),
+            get_amounts(self.budget_period),
+            {"10_budget": 2400.0, "12_forward_out": -2300.0, "80_actual": -100.0},
+        )
+        self.assertEqual(
+            get_amounts(period2),
+            {"11_forward_in": 2300.0, "30_po_commit": -200.0},
+        )
+        self.assertEqual(
+            (get_balance(self.budget_period), get_balance(period2)), (0.0, 2100.0)
+        )
+        # The budget of the commitment keeps its KPI, the balance has none
+        self.assertEqual(
+            get_amounts(period2, "kpi_id", [("amount_type", "=", "11_forward_in")]),
+            {self.kpi1: 200.0, self.env["budget.kpi"]: 2100.0},
+        )
+        # Back to draft, the commitment brings its budget back: the balances
+        # stay
+        commit_forward.action_draft()
+        self.assertEqual(
+            get_amounts(self.budget_period),
+            {
+                "10_budget": 2400.0,
+                "12_forward_out": -2100.0,
+                "30_po_commit": -200.0,
+                "80_actual": -100.0,
+            },
+        )
+        self.assertEqual(get_amounts(period2), {"11_forward_in": 2100.0})
+        self.assertEqual(
+            (get_balance(self.budget_period), get_balance(period2)), (0.0, 2100.0)
         )

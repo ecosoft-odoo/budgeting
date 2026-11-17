@@ -84,12 +84,13 @@ class AccountAnalyticAccount(models.Model):
     amount_forward_in = fields.Monetary(
         string="Forward In",
         compute="_compute_amount_budget_info",
-        help="Available budget carried in from another budget period.",
+        help="Budget carried in from another budget period: balances and commitments.",
     )
     amount_forward_out = fields.Monetary(
         string="Forward Out",
         compute="_compute_amount_budget_info",
-        help="Available budget carried out, shown as a positive amount.",
+        help="Budget carried out to another budget period, balances and "
+        "commitments, shown as a positive amount.",
     )
     amount_consumed = fields.Monetary(
         string="Consumed",

@@ -74,9 +74,12 @@ plan columns select `_select_plan_columns_null()`. The monitoring shows
 the amount types in the order of their keys, e.g. `30_po_commit` before
 `80_actual`: a commitment takes a key before `80_`. Its `amount_group`
 sums the types up as Net Budget (`_get_net_budget_amount_types()`: the
-budget, plus the balance forwarded in, less the one forwarded out),
+budget, plus the budget forwarded in, less the one forwarded out),
 Commitment (any other type) and Actual: the three add up to the
-available budget. A done balance forward is a double entry,
-`12_forward_out` in its source period and `11_forward_in` in its target
-period (`_get_forward_balance_sql()`), so the Net Budgets of all periods
-add up to what was allocated.
+available budget. A done forward is a double entry, `12_forward_out` in
+its source period and `11_forward_in` in its target period: the balance
+of a balance forward line (`_get_forward_balance_sql()`), and the
+commitment of a commitment forward line, with its KPI
+(`_get_forward_commit_sql()`). The Net Budgets of all periods add up to
+what was allocated, and forwarding a commitment leaves the available
+budget of both periods as it was.
