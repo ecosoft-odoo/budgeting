@@ -99,7 +99,7 @@ class AccountAnalyticAccount(models.Model):
     amount_balance = fields.Monetary(
         string="Available",
         compute="_compute_amount_budget_info",
-        help="Available = Total Budget - Forward Out - Consumed",
+        help="Available = Budget + Forward In - Forward Out - Consumed",
     )
 
     @api.depends("code", "partner_id", "budget_period_id")
@@ -445,12 +445,6 @@ class AccountAnalyticAccount(models.Model):
         dataset_map = defaultdict(list)
         for data in dataset_all:
             dataset_map[data["analytic_account_id"][0]].append(data)
-        forward_map = self.env["budget.balance.forward.line"]._get_forward_balance_map(
-            ctx.get("budget_period_ids", []), analytic_ids
-        )
-        forward_totals = defaultdict(float)
-        for (_period_id, analytic_id), amount in forward_map.items():
-            forward_totals[analytic_id] += amount
         for rec in self:
             # Get data from dataset
             dataset = [
@@ -460,7 +454,7 @@ class AccountAnalyticAccount(models.Model):
             ]
             budget_info = BudgetPeriod.get_budget_info_from_dataset(query, dataset)
             rec.amount_budget = budget_info["amount_budget"]
-            rec.amount_forward_in = forward_totals[rec.id]
+            rec.amount_forward_in = budget_info["amount_forward_in"]
             rec.amount_forward_out = budget_info["amount_forward_out"]
             rec.amount_consumed = budget_info["amount_consumed"]
             rec.amount_balance = budget_info["amount_balance"]

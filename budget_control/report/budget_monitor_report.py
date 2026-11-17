@@ -40,6 +40,17 @@ class BudgetMonitorReport(models.Model):
     )
     fwd_commit = fields.Boolean()
     companies = fields.Char()
+    amount_group = fields.Selection(
+        selection=[
+            ("budget", "Net Budget"),
+            ("commit", "Commitment"),
+            ("actual", "Actual"),
+        ],
+        string="Group",
+        help="Net Budget is the budget of the period, plus the balance "
+        "forwarded in, less the balance forwarded out. With the commitments "
+        "and actuals, it sums up to the available budget.",
+    )
 
     @property
     def _table_sql(self) -> SQL:
@@ -49,8 +60,21 @@ class BudgetMonitorReport(models.Model):
     def _select(self) -> SQL:
         return SQL(
             """SELECT a.*, COALESCE(own_period.id, fiscal_period.id)
-                AS budget_period_id""",
+                AS budget_period_id,
+                CASE
+                    WHEN a.amount_type IN %s THEN 'budget'
+                    WHEN a.amount_type = '80_actual' THEN 'actual'
+                    ELSE 'commit'
+                END AS amount_group""",
+            tuple(self._get_net_budget_amount_types()),
         )
+
+    @api.model
+    def _get_net_budget_amount_types(self):
+        """Amount types that make the Net Budget of a period: its budget and
+        the balances forwarded in and out of it. Any other type but the
+        actuals is a commitment."""
+        return ["10_budget", "11_forward_in", "12_forward_out"]
 
     @api.model
     def _from(self) -> SQL:
@@ -139,12 +163,45 @@ class BudgetMonitorReport(models.Model):
 
     @api.model
     def _select_forward_balance(self) -> SQL:
-        """Return only the source-period deduction for monitoring.
+        """Balance forwards of the done forwards: out of their source period
+        (negative), and in their target period (positive), for the analytic
+        the balance is carried to and for the one it accumulates on.
 
-        The target matrix already includes Forward Balance, so exposing a
-        positive Forward In movement would double-count it in pivot totals.
-        Target composition remains available on Budget Plan and Budget Control.
-        """
+        A forward moves budget between periods like a double entry, so the
+        budgets of all periods still add up to what was allocated."""
+        return SQL(" UNION ALL ").join(
+            [
+                self._get_forward_balance_sql(
+                    "12_forward_out",
+                    13000000000,
+                    "line.analytic_account_id",
+                    "-(line.amount_balance_forward + line.amount_balance_accumulate)",
+                    "from_period",
+                ),
+                self._get_forward_balance_sql(
+                    "11_forward_in",
+                    11000000000,
+                    "line.to_analytic_account_id",
+                    "line.amount_balance_forward",
+                    "to_period",
+                ),
+                self._get_forward_balance_sql(
+                    "11_forward_in",
+                    11500000000,
+                    "line.accumulate_analytic_account_id",
+                    "line.amount_balance_accumulate",
+                    "to_period",
+                ),
+            ]
+        )
+
+    @api.model
+    def _get_forward_balance_sql(
+        self, amount_type, id_offset, analytic, amount, period
+    ) -> SQL:
+        """Rows of ``amount_type`` of the done balance forwards: ``amount``
+        (SQL code) on ``analytic`` (SQL code), in ``period`` of the forward
+        (``from_period``: on its last day, or ``to_period``: on its first)."""
         companies = """
             (
                 SELECT string_agg(company.name::text, ', ')
@@ -157,21 +214,24 @@ class BudgetMonitorReport(models.Model):
         source_document = """
             forward.name || ' (' || from_period.name || ' -> ' || to_period.name || ')'
         """
+        date = "bm_date_to" if period == "from_period" else "bm_date_from"
         extra_columns = self._select_forward_balance_extra()
+        extra_columns[95] = (
+            f"{period}.id AS source_period_id, NULL::integer AS source_company_id"
+        )
         extra_select = ", ".join(extra_columns[key] for key in sorted(extra_columns))
         extra_select = f", {extra_select}" if extra_select else ""
         return SQL(
             f"""
             SELECT
-                13000000000 + line.id AS id,
+                {id_offset} + line.id AS id,
                 'budget.balance.forward.line,' || line.id AS res_id,
                 NULL::integer AS kpi_id,
-                line.analytic_account_id AS analytic_account_id,
-                source_analytic.plan_id AS analytic_plan,
-                from_period.bm_date_to AS date,
-                '12_forward_out' AS amount_type,
-                -(line.amount_balance_forward + line.amount_balance_accumulate)
-                    AS amount,
+                {analytic} AS analytic_account_id,
+                forward_analytic.plan_id AS analytic_plan,
+                {period}.{date} AS date,
+                %(amount_type)s AS amount_type,
+                {amount} AS amount,
                 NULL::integer AS product_id,
                 NULL::integer AS account_id,
                 forward.name AS reference,
@@ -187,11 +247,11 @@ class BudgetMonitorReport(models.Model):
                 ON from_period.id = forward.from_budget_period_id
             INNER JOIN budget_period to_period
                 ON to_period.id = forward.to_budget_period_id
-            INNER JOIN account_analytic_account source_analytic
-                ON source_analytic.id = line.analytic_account_id
-            WHERE forward.state = 'done'
-                AND (line.amount_balance_forward + line.amount_balance_accumulate) != 0
-            """
+            INNER JOIN account_analytic_account forward_analytic
+                ON forward_analytic.id = {analytic}
+            WHERE forward.state = 'done' AND {amount} != 0
+            """,
+            amount_type=amount_type,
         )
 
     @api.model
@@ -204,10 +264,10 @@ class BudgetMonitorReport(models.Model):
 
     @api.model
     def _select_forward_balance_extra(self):
-        """Hook for extension dimensions on every forward UNION branch."""
+        """Hook for extension dimensions on every forward UNION branch. Each
+        branch sets its own period and company (key 95)."""
         select = {
-            95: "forward.from_budget_period_id AS source_period_id, "
-            "NULL::integer AS source_company_id"
+            95: "NULL::integer AS source_period_id, NULL::integer AS source_company_id"
         }
         if self._budget_plan_fnames():
             select[90] = self._select_plan_columns_null()

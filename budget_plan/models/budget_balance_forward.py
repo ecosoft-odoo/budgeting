@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
 from odoo import models
+from odoo.exceptions import UserError
 
 
 class BudgetBalanceForward(models.Model):
@@ -34,19 +35,28 @@ class BudgetBalanceForward(models.Model):
         return res
 
     def _check_can_cancel(self):
-        """A confirmed plan of the target period has taken the forward balance."""
+        """A confirmed plan of the target period has taken the forward
+        balance: its lines allocate it."""
         Plan = self.env["budget.plan"].sudo()
-        for rec in self:
+        for rec in self.filtered(lambda forward: forward.state == "done"):
             target_analytics = rec.forward_line_ids.mapped(
                 "to_analytic_account_id"
             ) + rec.forward_line_ids.mapped("accumulate_analytic_account_id")
-            if target_analytics and Plan.search_count(
+            plan = target_analytics and Plan.search(
                 [
                     ("budget_period_id", "=", rec.to_budget_period_id.id),
                     ("line_ids.analytic_account_id", "in", target_analytics.ids),
                     ("state", "in", ["confirm", "done"]),
                 ],
                 limit=1,
-            ):
-                rec._raise_target_budget_started()
+            )
+            if plan:
+                raise UserError(
+                    self.env._(
+                        "You cannot cancel %(forward)s: Budget Plan %(plan)s "
+                        "allocates its balance. Set the plan to draft first.",
+                        forward=rec.display_name,
+                        plan=plan.display_name,
+                    )
+                )
         return super()._check_can_cancel()

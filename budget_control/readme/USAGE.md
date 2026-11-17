@@ -134,10 +134,18 @@ Followings are sample steps to start with,
       analytic, after the commitments are forwarded: their budget comes with
       them. Its preview warns of commitments still in the period. Adjust the
       amounts or remove lines that must lapse before completing the forward.
+      Once done, the balance leaves the source period (Forward Balance Out)
+      and enters the target period (Forward Balance In), as the Opening
+      Balance of the target Budget Control Sheet: it is available at once,
+      on top of the budget planned on the sheet. Budget Monitoring shows
+      both, and the Net Budget of each period (Budget + Forward In - Forward
+      Out).
     - Create the target-period Budget Plan. It takes the yearly analytics of
-      the period and the continuing ones budgeted the period before, and its
-      Forward Balance is included in the amount available for the new Budget
-      Control Sheet.
+      the period and the continuing ones budgeted the period before, and
+      shows their Forward Balance next to their New Budget.
+
+    The Opening Balance has no KPI: a period controlled by Analytic & KPI
+    still needs the budget of each KPI on its sheet.
 
     Lifetime analytics are not carried forward: their commitments and
     balance remain available for their complete duration.

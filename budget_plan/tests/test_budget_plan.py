@@ -307,7 +307,8 @@ class TestBudgetPlan(BudgetControlCommon):
 
     @freeze_time("2001-02-01")
     def test_08_balance_forward_on_plan(self):
-        """The forward balance of a period is added to its plan allocation."""
+        """The forward balance of a period is added to its plan allocation, and
+        is the opening balance of its sheets."""
         next_period = self._create_next_period()
         forward = self.env["budget.balance.forward"].create(
             {
@@ -359,7 +360,7 @@ class TestBudgetPlan(BudgetControlCommon):
 
         # A confirmed target plan has taken the forward balance
         next_plan.action_confirm()
-        with self.assertRaisesRegex(UserError, "Reverse Forward"):
+        with self.assertRaisesRegex(UserError, "Set the plan to draft first"):
             forward.action_cancel()
         self.assertEqual(forward.state, "done")
 
@@ -368,8 +369,11 @@ class TestBudgetPlan(BudgetControlCommon):
             lambda control: control.analytic_account_id == self.costcenter1
         )
         self.assertEqual(target_control.budget_period_id, next_period)
-        self.assertEqual(target_control.allocated_amount, 50.0)
+        # The sheet plans the new budget; the forward balance is its opening
+        # balance, on top of it
+        self.assertEqual(target_control.allocated_amount, 20.0)
         self.assertEqual(target_control.amount_forward_in, 30.0)
+        self.assertEqual(target_control.amount_net_budget, 30.0)
 
         with self.assertRaisesRegex(ValidationError, "cannot be negative"):
             self.create_budget_plan(

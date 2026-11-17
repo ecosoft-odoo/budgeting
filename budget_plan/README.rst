@@ -53,9 +53,11 @@ Usage
    fiscal Budget Period.
 2. Add the analytic accounts with **Get All Analytic Accounts** or by
    hand, and enter their New Budget. The Forward Balance of the period
-   is added to the Allocated amount. Confirming the plan adds the yearly
-   analytics of its period, and the analytics without Budget Period open
-   in it that are dated or had a Budget Control Sheet the period before.
+   is added to the Allocated amount of the line; the Budget Control
+   Sheet plans the New Budget, the Forward Balance being its Opening
+   Balance. Confirming the plan adds the yearly analytics of its period,
+   and the analytics without Budget Period open in it that are dated or
+   had a Budget Control Sheet the period before.
 3. Confirm the plan, then click **Create/Update Budget Control** to
    create the Budget Control Sheets or update their Allocated amount.
 

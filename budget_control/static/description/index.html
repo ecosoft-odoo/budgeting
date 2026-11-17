@@ -680,12 +680,18 @@ one.</li>
 analytic, after the commitments are forwarded: their budget comes
 with them. Its preview warns of commitments still in the period.
 Adjust the amounts or remove lines that must lapse before
-completing the forward.</li>
+completing the forward. Once done, the balance leaves the source
+period (Forward Balance Out) and enters the target period (Forward
+Balance In), as the Opening Balance of the target Budget Control
+Sheet: it is available at once, on top of the budget planned on the
+sheet. Budget Monitoring shows both, and the Net Budget of each
+period (Budget + Forward In - Forward Out).</li>
 <li>Create the target-period Budget Plan. It takes the yearly analytics
 of the period and the continuing ones budgeted the period before,
-and its Forward Balance is included in the amount available for the
-new Budget Control Sheet.</li>
+and shows their Forward Balance next to their New Budget.</li>
 </ul>
+<p>The Opening Balance has no KPI: a period controlled by Analytic &amp; KPI
+still needs the budget of each KPI on its sheet.</p>
 <p>Lifetime analytics are not carried forward: their commitments and
 balance remain available for their complete duration.</p>
 </li>
@@ -770,7 +776,14 @@ branch to <tt class="docutils literal">_get_sql_branches()</tt> with
 to <tt class="docutils literal">_get_sql()</tt>. Branches without plan columns select
 <tt class="docutils literal">_select_plan_columns_null()</tt>. The monitoring shows the amount types
 in the order of their keys, e.g. <tt class="docutils literal">30_po_commit</tt> before <tt class="docutils literal">80_actual</tt>:
-a commitment takes a key before <tt class="docutils literal">80_</tt>.</p>
+a commitment takes a key before <tt class="docutils literal">80_</tt>. Its <tt class="docutils literal">amount_group</tt> sums the
+types up as Net Budget (<tt class="docutils literal">_get_net_budget_amount_types()</tt>: the budget,
+plus the balance forwarded in, less the one forwarded out), Commitment
+(any other type) and Actual: the three add up to the available budget. A
+done balance forward is a double entry, <tt class="docutils literal">12_forward_out</tt> in its source
+period and <tt class="docutils literal">11_forward_in</tt> in its target period
+(<tt class="docutils literal">_get_forward_balance_sql()</tt>), so the Net Budgets of all periods add
+up to what was allocated.</p>
 </div>
 <div class="section" id="bug-tracker">
 <h2><a class="toc-backref" href="#toc-entry-3">Bug Tracker</a></h2>

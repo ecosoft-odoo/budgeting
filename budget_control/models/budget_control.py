@@ -122,17 +122,18 @@ class BudgetControl(models.Model):
     amount_budget = fields.Monetary(
         string="Budget",
         compute="_compute_budget_info",
-        help="Sum of amount plan",
+        help="Sum of amount plan: the new budget of the period.",
     )
     amount_forward_in = fields.Monetary(
         string="Opening Balance",
         compute="_compute_budget_info",
-        help="Available budget carried in from a completed forward balance.",
+        help="Available budget carried in from a completed forward balance, "
+        "on top of the budget of the period.",
     )
-    amount_new_budget = fields.Monetary(
-        string="New Budget",
+    amount_net_budget = fields.Monetary(
+        string="Net Budget",
         compute="_compute_budget_info",
-        help="New Budget = Budget - Forward Balance.",
+        help="Net Budget = Budget + Opening Balance - Forward Out.",
     )
     amount_forward_out = fields.Monetary(
         string="Forward Out",
@@ -157,7 +158,7 @@ class BudgetControl(models.Model):
     amount_balance = fields.Monetary(
         string="Available",
         compute="_compute_budget_info",
-        help="Available Balance = Budget - Forward Out - Consumed.",
+        help="Available Balance = Net Budget - Consumed.",
     )
     template_id = fields.Many2one(
         comodel_name="budget.template",
@@ -447,24 +448,13 @@ class BudgetControl(models.Model):
         for data in dataset_all:
             key = (data["budget_period_id"][0], data["analytic_account_id"][0])
             dataset_map[key].append(data)
-        forward_map = self.env["budget.balance.forward.line"]._get_forward_balance_map(
-            self.mapped("budget_period_id").ids,
-            self.mapped("analytic_account_id").ids,
-        )
         for rec in self:
             # Get data from dataset
             key = (rec.budget_period_id.id, rec.analytic_account_id.id)
             dataset = [
                 data for data in dataset_map[key] if rec._filter_by_budget_control(data)
             ]
-            budget_info = BudgetPeriod.get_budget_info_from_dataset(query, dataset)
-            budget_info["amount_forward_in"] = forward_map[
-                (rec.budget_period_id.id, rec.analytic_account_id.id)
-            ]
-            budget_info["amount_new_budget"] = (
-                budget_info["amount_budget"] - budget_info["amount_forward_in"]
-            )
-            rec.update(budget_info)
+            rec.update(BudgetPeriod.get_budget_info_from_dataset(query, dataset))
 
     def _get_lines_init_date(self):
         self.ensure_one()
@@ -486,13 +476,16 @@ class BudgetControl(models.Model):
                     bc.analytic_account_id.id, line.template_line_id
                 )
                 # Get init commit amount only
+                # Those of the period of the sheet only
                 balance_commit = sum(
                     q["amount"]
                     for q in query_data
                     if q["amount"] is not None
+                    and q["budget_period_id"] == bc.budget_period_id.id
                     and q["amount_type"]
                     not in [
                         "10_budget",
+                        "11_forward_in",
                         "12_forward_out",
                         "80_actual",
                     ]

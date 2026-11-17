@@ -197,10 +197,12 @@ class BudgetPlan(models.Model):
                 ).sorted("id")[-1:]
             if not budget_control:
                 continue
+            # The sheet plans the new budget: the forward balance of the
+            # period is its opening balance, on top of it
             if (
                 float_compare(
                     budget_control.allocated_amount,
-                    line.allocated_amount,
+                    line.amount,
                     precision_digits=dp,
                 )
                 != 0
@@ -209,7 +211,7 @@ class BudgetPlan(models.Model):
                 budget_control.action_draft()
                 budget_control.write(
                     {
-                        "allocated_amount": line.allocated_amount,
+                        "allocated_amount": line.amount,
                         "active": line.active_status,
                     }
                 )

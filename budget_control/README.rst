@@ -346,11 +346,18 @@ Followings are sample steps to start with,
      analytic, after the commitments are forwarded: their budget comes
      with them. Its preview warns of commitments still in the period.
      Adjust the amounts or remove lines that must lapse before
-     completing the forward.
+     completing the forward. Once done, the balance leaves the source
+     period (Forward Balance Out) and enters the target period (Forward
+     Balance In), as the Opening Balance of the target Budget Control
+     Sheet: it is available at once, on top of the budget planned on the
+     sheet. Budget Monitoring shows both, and the Net Budget of each
+     period (Budget + Forward In - Forward Out).
    - Create the target-period Budget Plan. It takes the yearly analytics
      of the period and the continuing ones budgeted the period before,
-     and its Forward Balance is included in the amount available for the
-     new Budget Control Sheet.
+     and shows their Forward Balance next to their New Budget.
+
+   The Opening Balance has no KPI: a period controlled by Analytic & KPI
+   still needs the budget of each KPI on its sheet.
 
    Lifetime analytics are not carried forward: their commitments and
    balance remain available for their complete duration.
@@ -439,7 +446,14 @@ branch to ``_get_sql_branches()`` with
 to ``_get_sql()``. Branches without plan columns select
 ``_select_plan_columns_null()``. The monitoring shows the amount types
 in the order of their keys, e.g. ``30_po_commit`` before ``80_actual``:
-a commitment takes a key before ``80_``.
+a commitment takes a key before ``80_``. Its ``amount_group`` sums the
+types up as Net Budget (``_get_net_budget_amount_types()``: the budget,
+plus the balance forwarded in, less the one forwarded out), Commitment
+(any other type) and Actual: the three add up to the available budget. A
+done balance forward is a double entry, ``12_forward_out`` in its source
+period and ``11_forward_in`` in its target period
+(``_get_forward_balance_sql()``), so the Net Budgets of all periods add
+up to what was allocated.
 
 Bug Tracker
 ===========

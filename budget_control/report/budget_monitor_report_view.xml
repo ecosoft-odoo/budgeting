@@ -5,6 +5,7 @@
         <field name="model">budget.monitor.report</field>
         <field name="arch" type="xml">
             <list create="0" edit="0" delete="0">
+                <field name="amount_group" optional="hide" />
                 <field name="amount_type" />
                 <field name="reference" />
                 <field name="source_document" />
@@ -22,6 +23,7 @@
         <field name="arch" type="xml">
             <pivot string="Budget Monitoring" class="o_budget_pivot">
                 <field name="analytic_account_id" type="row" />
+                <field name="amount_group" type="col" />
                 <field name="amount_type" type="col" />
                 <field name="amount" type="measure" />
             </pivot>
@@ -64,6 +66,11 @@
                     domain="[('budget_state', 'in', ['cancel', False])]"
                 />
                 <filter
+                    name="forward_balance_in"
+                    string="Forward Balance In"
+                    domain="[('amount_type', '=', '11_forward_in')]"
+                />
+                <filter
                     name="forward_balance_out"
                     string="Forward Balance Out"
                     domain="[('amount_type', '=', '12_forward_out')]"
@@ -104,6 +111,16 @@
                         string="Reference"
                         name="group_by_reference"
                         context="{'group_by':'reference'}"
+                    />
+                    <filter
+                        string="Group"
+                        name="group_by_amount_group"
+                        context="{'group_by':'amount_group'}"
+                    />
+                    <filter
+                        string="Type"
+                        name="group_by_amount_type"
+                        context="{'group_by':'amount_type'}"
                     />
                     <separator orientation="vertical_groupby" />
                     <filter

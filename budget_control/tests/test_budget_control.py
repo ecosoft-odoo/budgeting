@@ -741,10 +741,11 @@ class TestBudgetControl(get_budget_common_class()):
         )
         self.assertEqual(self.budget_control.amount_forward_out, 30.0)
         self.assertEqual(self.budget_control.amount_balance, 2370.0)
+        # The forward balance is on top of the budget planned on the sheet
         self.assertEqual(target_control.amount_forward_in, 30.0)
-        self.assertEqual(target_control.amount_new_budget, 20.0)
         self.assertEqual(target_control.amount_budget, 50.0)
-        self.assertEqual(target_control.amount_balance, 50.0)
+        self.assertEqual(target_control.amount_net_budget, 80.0)
+        self.assertEqual(target_control.amount_balance, 80.0)
         target_control.action_submit()
         self.assertEqual(target_control.state, "submit")
 
@@ -775,16 +776,49 @@ class TestBudgetControl(get_budget_common_class()):
         source_amounts = {row["amount_type"]: row["amount"] for row in source_data}
         target_amounts = {row["amount_type"]: row["amount"] for row in target_data}
         self.assertEqual(source_amounts["12_forward_out"], -30.0)
-        self.assertNotIn("11_forward_in", target_amounts)
+        # What leaves the source period enters the target period
+        self.assertEqual(target_amounts["11_forward_in"], 30.0)
         self.assertEqual(target_amounts["10_budget"], 50.0)
-        self.assertEqual(sum(target_amounts.values()), 50.0)
+        self.assertEqual(sum(target_amounts.values()), 80.0)
+        # Net Budget: the budget of each period with its forward balances,
+        # in and out. Both periods still add up to what was allocated
+        net_budgets = MonitorReport._read_group(
+            [
+                ("analytic_account_id", "=", self.costcenter1.id),
+                ("amount_group", "=", "budget"),
+            ],
+            ["budget_period_id"],
+            ["amount:sum"],
+        )
+        self.assertEqual(
+            dict(net_budgets), {self.budget_period: 2370.0, next_period: 80.0}
+        )
+        self.assertEqual(sum(dict(net_budgets).values()), 2400.0 + 50.0)
 
-        with self.assertRaisesRegex(UserError, "Reverse Forward"):
+        # The forward is not cancelled once its balance is consumed in the
+        # target period: 80 - 60 = 20 available, less than the 30 carried
+        bill = self._create_simple_bill(
+            {str(self.costcenter1.id): 100}, self.account_kpi1, 60.0
+        )
+        bill.invoice_date = next_period.bm_date_from
+        bill.action_post()
+        target_control.invalidate_recordset()
+        self.assertEqual(target_control.amount_balance, 20.0)
+        with self.assertRaisesRegex(UserError, "less than the"):
             forward.action_cancel()
         self.assertEqual(forward.state, "done")
         self.assertEqual(self.budget_control.amount_balance, 2370.0)
+        # Its consumption returned, the balance goes back to its period
+        bill.button_draft()
+        forward.action_cancel()
+        self.assertEqual(forward.state, "cancel")
+        self.budget_control.invalidate_recordset()
+        target_control.invalidate_recordset()
+        self.assertEqual(self.budget_control.amount_balance, 2400.0)
+        self.assertEqual(target_control.amount_forward_in, 0.0)
+        self.assertEqual(target_control.amount_balance, 50.0)
 
-        # Cancellation is safe before a target Control enters workflow.
+        # Cancellation of a forward to an analytic without sheet yet
         cancellable_forward = BalanceForward.create(
             {
                 "name": "Test: Cancellable Budget Balance Forward",
@@ -944,11 +978,12 @@ class TestBudgetControl(get_budget_common_class()):
         )
         target_control.invalidate_recordset()
         self.assertEqual(target_control.amount_forward_in, 300.0)
-        self.assertEqual(target_control.amount_new_budget, 200.0)
         self.assertEqual(target_control.amount_budget, 500.0)
+        self.assertEqual(target_control.amount_net_budget, 800.0)
+        self.assertEqual(target_control.amount_balance, 800.0)
 
-        # Monitoring keeps the signed negative ledger amount; the target analytic
-        # only exposes its budget line (forward_in stays out to avoid duplicates).
+        # Monitoring keeps the signed ledger amounts: out of the source
+        # analytic, in the target analytic on top of its budget lines.
         report_fields = ["amount_type", "amount"]
         groupby = ["amount_type"]
         source_data = MonitorReport._read_group_dataset(
@@ -970,7 +1005,7 @@ class TestBudgetControl(get_budget_common_class()):
             groupby,
         )
         target_amounts = {row["amount_type"]: row["amount"] for row in target_data}
-        self.assertNotIn("11_forward_in", target_amounts)
+        self.assertEqual(target_amounts["11_forward_in"], 300.0)
         self.assertEqual(target_amounts["10_budget"], 500.0)
 
     @freeze_time("2001-02-01")

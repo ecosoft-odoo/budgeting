@@ -5,7 +5,7 @@ from collections import Counter
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import format_date
+from odoo.tools import format_amount, format_date
 
 
 class BudgetBalanceForward(models.Model):
@@ -254,7 +254,7 @@ class BudgetBalanceForward(models.Model):
                     (
                         "amount_type",
                         "not in",
-                        ("10_budget", "12_forward_out", "80_actual"),
+                        ("10_budget", "11_forward_in", "12_forward_out", "80_actual"),
                     ),
                 ],
                 [],
@@ -352,7 +352,7 @@ class BudgetBalanceForward(models.Model):
             [
                 "amount_budget",
                 "amount_forward_in",
-                "amount_new_budget",
+                "amount_net_budget",
                 "amount_forward_out",
                 "amount_actual",
                 "amount_commit",
@@ -371,59 +371,38 @@ class BudgetBalanceForward(models.Model):
         )
 
     def _check_can_cancel(self):
-        """Prevent cancelling after the target budget entered its workflow."""
-        target_periods = self.mapped("to_budget_period_id")
-        target_analytics = self.mapped("forward_line_ids.to_analytic_account_id")
-        target_analytics += self.mapped(
-            "forward_line_ids.accumulate_analytic_account_id"
-        )
-        controls = (
-            self.env["budget.control"]
-            .sudo()
-            .search(
-                [
-                    ("budget_period_id", "in", target_periods.ids),
-                    ("analytic_account_id", "in", target_analytics.ids),
-                ]
-            )
-        )
-        for rec in self:
-            rec_target_analytics = rec.forward_line_ids.mapped(
-                "to_analytic_account_id"
-            ) + rec.forward_line_ids.mapped("accumulate_analytic_account_id")
-            if not rec_target_analytics:
-                continue
-            target_period = rec.to_budget_period_id
-            rec_controls = controls.filtered(
-                lambda control, period=target_period, analytics=rec_target_analytics: (
-                    control.budget_period_id == period
-                    and control.analytic_account_id in analytics
+        """A done forward is cancelled, or reset to draft, only while its
+        target analytics still have the balance it carried to them: the
+        budget would be overdrawn otherwise."""
+        for rec in self.sudo().filtered(lambda forward: forward.state == "done"):
+            period = rec.to_budget_period_id
+            carried = Counter()
+            for line in rec.forward_line_ids:
+                carried[line.to_analytic_account_id] += line.amount_balance_forward
+                carried[line.accumulate_analytic_account_id] += (
+                    line.amount_balance_accumulate
                 )
-            )
-            submitted_controls = rec_controls.filtered(
-                lambda control: control.state in ("submit", "done")
-            )
-            distributed_controls = rec_controls.filtered(
-                lambda control: (
-                    control.line_ids
-                    and not control.currency_id.is_zero(control.amount_budget)
-                )
-            )
-            used_controls = rec_controls.filtered(
-                lambda control: not control.currency_id.is_zero(control.amount_consumed)
-            )
-            if submitted_controls or distributed_controls or used_controls:
-                rec._raise_target_budget_started()
-
-    def _raise_target_budget_started(self):
-        raise UserError(
-            self.env._(
-                "You cannot cancel this Forward Balance because its target "
-                "budget has already been confirmed, submitted, controlled, "
-                "or consumed. Use the Reverse Forward process to preserve "
-                "the audit trail."
-            )
-        )
+            for analytic, amount in carried.items():
+                if not analytic or not amount:
+                    continue
+                currency = rec.currency_id or self.env.company.currency_id
+                available = analytic.with_context(
+                    budget_period_ids=period.ids
+                ).amount_balance
+                if currency.compare_amounts(available, amount) < 0:
+                    raise UserError(
+                        self.env._(
+                            "You cannot cancel %(forward)s: %(analytic)s has "
+                            "%(available)s available in %(period)s, less than the "
+                            "%(amount)s carried there. Return its commitments or "
+                            "actuals of that period first.",
+                            forward=rec.display_name,
+                            analytic=analytic.display_name,
+                            available=format_amount(self.env, available, currency),
+                            period=period.display_name,
+                            amount=format_amount(self.env, amount, currency),
+                        )
+                    )
 
     def action_budget_balance_forward(self):
         # One by one: each forward checks the ones done before it

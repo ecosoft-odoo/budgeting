@@ -717,10 +717,14 @@ class BudgetPeriod(models.Model):
         budget_info["amount_consumed"] = (
             budget_info["amount_commit"] + budget_info["amount_actual"]
         )
-        budget_info["amount_balance"] = (
+        # The budget of the period, with the balances forwarded in and out
+        budget_info["amount_net_budget"] = (
             budget_info["amount_budget"]
+            + budget_info["amount_forward_in"]
             - budget_info["amount_forward_out"]
-            - budget_info["amount_consumed"]
+        )
+        budget_info["amount_balance"] = (
+            budget_info["amount_net_budget"] - budget_info["amount_consumed"]
         )
         return budget_info
 
@@ -731,6 +735,7 @@ class BudgetPeriod(models.Model):
                     "10_budget",
                     False,
                 ),  # (amount_type, is_commit)
+                "amount_forward_in": ("11_forward_in", False),
                 "amount_forward_out": ("12_forward_out", False),
                 "amount_actual": ("80_actual", False),
             },

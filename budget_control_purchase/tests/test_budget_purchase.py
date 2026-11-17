@@ -251,6 +251,15 @@ class TestBudgetControlPurchase(get_budget_common_class()):
         self.assertAlmostEqual(self.budget_control.amount_commit, 1800.0)
         self.assertAlmostEqual(self.budget_control.amount_actual, 600.0)
         self.assertAlmostEqual(self.budget_control.amount_balance, 0.0)
+        # The same by group in the monitoring
+        groups = self.env["budget.monitor.report"]._read_group(
+            [("analytic_account_id", "=", self.costcenter1.id)],
+            ["amount_group"],
+            ["amount:sum"],
+        )
+        self.assertEqual(
+            dict(groups), {"budget": 2400.0, "commit": -1800.0, "actual": -600.0}
+        )
         # Cancel invoice
         invoice.button_cancel()
         self.assertAlmostEqual(self.budget_control.amount_commit, 2400.0)
