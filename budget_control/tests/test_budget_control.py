@@ -205,6 +205,11 @@ class TestBudgetControl(get_budget_common_class()):
             [item["name"] for item in popover["analytic"]],
             [self.costcenter1.display_name],
         )
+        # Net Budget - Used = Available
+        self.assertEqual(
+            [(item["net_budget"], item["balance"]) for item in popover["analytic"]],
+            [("2,400.00", "2,300.00")],
+        )
 
         # Step2: Control budget in period, but budget control is not control
         self.budget_period.control_budget = True
@@ -730,7 +735,7 @@ class TestBudgetControl(get_budget_common_class()):
         with self.assertRaisesRegex(UserError, "cannot change"):
             forward_line.amount_balance = 40.0
 
-        self.env["budget.control.line"].create(
+        target_line = self.env["budget.control.line"].create(
             {
                 "budget_control_id": target_control.id,
                 "analytic_account_id": self.costcenter1.id,
@@ -741,8 +746,18 @@ class TestBudgetControl(get_budget_common_class()):
         )
         self.assertEqual(self.budget_control.amount_forward_out, 30.0)
         self.assertEqual(self.budget_control.amount_balance, 2370.0)
-        # The forward balance is on top of the budget planned on the sheet
+        # The balance carried in is not available until the sheet plans it
+        self.assertEqual(target_control.amount_carried_in, 30.0)
         self.assertEqual(target_control.amount_forward_in, 30.0)
+        self.assertEqual(target_control.amount_forward_unplanned, 30.0)
+        self.assertEqual(target_control.amount_balance, 50.0)
+        self.assertEqual(target_control.diff_amount, 30.0)
+        with self.assertRaisesRegex(UserError, "plan all its"):
+            target_control.action_submit()
+        target_line.amount_carried = 30.0
+        # Planned, it is on top of the budget planned on the sheet
+        self.assertEqual(target_control.amount_forward_unplanned, 0.0)
+        self.assertEqual(target_control.diff_amount, 0.0)
         self.assertEqual(target_control.amount_budget, 50.0)
         self.assertEqual(target_control.amount_net_budget, 80.0)
         self.assertEqual(target_control.amount_balance, 80.0)
@@ -775,9 +790,9 @@ class TestBudgetControl(get_budget_common_class()):
         )
         source_amounts = {row["amount_type"]: row["amount"] for row in source_data}
         target_amounts = {row["amount_type"]: row["amount"] for row in target_data}
-        self.assertEqual(source_amounts["12_forward_out"], -30.0)
+        self.assertEqual(source_amounts["13_forward_out_balance"], -30.0)
         # What leaves the source period enters the target period
-        self.assertEqual(target_amounts["11_forward_in"], 30.0)
+        self.assertEqual(target_amounts["11_forward_in_balance"], 30.0)
         self.assertEqual(target_amounts["10_budget"], 50.0)
         self.assertEqual(sum(target_amounts.values()), 80.0)
         # Net Budget: the budget of each period with its forward balances,
@@ -795,8 +810,8 @@ class TestBudgetControl(get_budget_common_class()):
         )
         self.assertEqual(sum(dict(net_budgets).values()), 2400.0 + 50.0)
 
-        # The forward is not cancelled once its balance is consumed in the
-        # target period: 80 - 60 = 20 available, less than the 30 carried
+        # The forward is not cancelled while the target sheet plans its
+        # balance: the plan would have no budget
         bill = self._create_simple_bill(
             {str(self.costcenter1.id): 100}, self.account_kpi1, 60.0
         )
@@ -804,12 +819,14 @@ class TestBudgetControl(get_budget_common_class()):
         bill.action_post()
         target_control.invalidate_recordset()
         self.assertEqual(target_control.amount_balance, 20.0)
-        with self.assertRaisesRegex(UserError, "less than the"):
+        with self.assertRaisesRegex(UserError, "Lower its plan"):
             forward.action_cancel()
         self.assertEqual(forward.state, "done")
         self.assertEqual(self.budget_control.amount_balance, 2370.0)
-        # Its consumption returned, the balance goes back to its period
+        # Its plan lowered, the balance goes back to its period
         bill.button_draft()
+        target_control.action_draft()
+        target_line.amount_carried = 0.0
         forward.action_cancel()
         self.assertEqual(forward.state, "cancel")
         self.budget_control.invalidate_recordset()
@@ -974,6 +991,7 @@ class TestBudgetControl(get_budget_common_class()):
                 "date_from": next_period.bm_date_from,
                 "date_to": next_period.bm_date_to,
                 "amount": 500.0,
+                "amount_carried": 300.0,
             }
         )
         target_control.invalidate_recordset()
@@ -995,7 +1013,7 @@ class TestBudgetControl(get_budget_common_class()):
             groupby,
         )
         source_amounts = {row["amount_type"]: row["amount"] for row in source_data}
-        self.assertEqual(source_amounts["12_forward_out"], -300.0)
+        self.assertEqual(source_amounts["13_forward_out_balance"], -300.0)
         target_data = MonitorReport._read_group_dataset(
             [
                 ("analytic_account_id", "=", next_analytic.id),
@@ -1005,7 +1023,7 @@ class TestBudgetControl(get_budget_common_class()):
             groupby,
         )
         target_amounts = {row["amount_type"]: row["amount"] for row in target_data}
-        self.assertEqual(target_amounts["11_forward_in"], 300.0)
+        self.assertEqual(target_amounts["11_forward_in_balance"], 300.0)
         self.assertEqual(target_amounts["10_budget"], 500.0)
 
     @freeze_time("2001-02-01")
@@ -1057,6 +1075,95 @@ class TestBudgetControl(get_budget_common_class()):
                     "to_budget_period_id": next_period.id,
                 }
             )
+
+    @freeze_time("2001-02-01")
+    def test_18e_balance_forward_by_kpi(self):
+        """A period controlled by KPI carries the balance of each KPI out of
+        it, unless a KPI has a deficit. The lines carry no more than their
+        balance when the forward completes. The target period plans it."""
+        next_period = self._create_next_period()
+        forward = self.env["budget.balance.forward"].create(
+            {
+                "name": "Balance by KPI",
+                "from_budget_period_id": self.budget_period.id,
+                "to_budget_period_id": next_period.id,
+            }
+        )
+        # KPI 1 of CostCenterX has a deficit: 400 - 500
+        self._create_simple_bill(
+            {str(self.costcenterX.id): 100}, self.account_kpi1, 500.0
+        ).action_post()
+        forward.action_review_budget_balance()
+
+        def get_lines(analytic):
+            return {
+                line.kpi_id: line.amount_balance_forward
+                for line in forward.forward_line_ids
+                if line.analytic_account_id == analytic
+            }
+
+        self.assertEqual(
+            get_lines(self.costcenter1),
+            {self.kpi1: 400.0, self.kpi2: 800.0, self.kpi3: 1200.0},
+        )
+        self.assertEqual(get_lines(self.costcenterX), {self.BudgetKPI: 1900.0})
+        # KPI 1 is used since the review, and carries what is left of it
+        self._create_simple_bill(
+            {str(self.costcenter1.id): 100}, self.account_kpi1, 150.0
+        ).action_post()
+        # A deficit since the review: the lines carry more than CostCenter1 has
+        deficit = self._create_simple_bill(
+            {str(self.costcenter1.id): 100}, self.account_kpi2, 900.0
+        )
+        deficit.action_post()
+        with self.assertRaisesRegex(UserError, "review it again"):
+            forward.preview_budget_balance_forward_info()
+        deficit.button_draft()
+        res = forward.preview_budget_balance_forward_info()
+        info = self.env[res["res_model"]].with_context(**res["context"]).create({})
+        info.action_budget_balance_forward()
+        self.assertEqual(
+            get_lines(self.costcenter1),
+            {self.kpi1: 250.0, self.kpi2: 800.0, self.kpi3: 1200.0},
+        )
+        self.budget_control.invalidate_recordset()
+        self.assertEqual(self.budget_control.amount_balance, 0.0)
+        Monitor = self.env["budget.monitor.report"]
+        # The balance of each KPI leaves it in the source period
+        analytics = self.costcenter1 | self.costcenterX
+        groups = Monitor._read_group(
+            [
+                ("analytic_account_id", "in", analytics.ids),
+                ("amount_type", "=", "13_forward_out_balance"),
+            ],
+            ["analytic_account_id", "kpi_id"],
+            ["amount:sum"],
+        )
+        self.assertEqual(
+            {(analytic, kpi): amount for analytic, kpi, amount in groups},
+            {
+                (self.costcenter1, self.kpi1): -250.0,
+                (self.costcenter1, self.kpi2): -800.0,
+                (self.costcenter1, self.kpi3): -1200.0,
+                (self.costcenterX, self.BudgetKPI): -1900.0,
+            },
+        )
+        # The target period has it to plan, with no KPI: not available yet
+        groups = Monitor._read_group(
+            [
+                ("analytic_account_id", "=", self.costcenter1.id),
+                ("budget_period_id", "=", next_period.id),
+            ],
+            ["kpi_id", "amount_type"],
+            ["amount:sum"],
+        )
+        self.assertEqual(
+            {(kpi, amount_type): amount for kpi, amount_type, amount in groups},
+            {
+                (self.BudgetKPI, "11_forward_in_balance"): 2250.0,
+                (self.BudgetKPI, "11_forward_in_unplanned"): -2250.0,
+            },
+        )
 
     @freeze_time("2001-02-01")
     def test_19_unmatched_account_bypass_and_policy(self):
@@ -3000,7 +3107,10 @@ class TestBudgetControl(get_budget_common_class()):
         )
         forward.action_review_budget_balance()
         line = forward.forward_line_ids.filtered(
-            lambda line: line.analytic_account_id == self.costcenter1
+            lambda line: (
+                line.analytic_account_id == self.costcenter1
+                and line.kpi_id == self.kpi1
+            )
         )
         (forward.forward_line_ids - line).unlink()
         self.assertEqual(line.to_analytic_account_id, self.costcenter1)

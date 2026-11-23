@@ -76,10 +76,23 @@ the amount types in the order of their keys, e.g. `30_po_commit` before
 sums the types up as Net Budget (`_get_net_budget_amount_types()`: the
 budget, plus the budget forwarded in, less the one forwarded out),
 Commitment (any other type) and Actual: the three add up to the
-available budget. A done forward is a double entry, `12_forward_out` in
-its source period and `11_forward_in` in its target period: the balance
-of a balance forward line (`_get_forward_balance_sql()`), and the
-commitment of a commitment forward line, with its KPI
+available budget. A done forward is a double entry, out of its source
+period and into its target period, with the KPI of its line: the balance
+of a balance forward line, `13_forward_out_balance`
+(`_select_forward_balance()`), and `11_forward_in_balance` as the
+`amount_carried` of the budget control lines plan it
+(`_select_budget_carried()`); what they do not plan yet is
+`11_forward_in_balance` with as much negative `11_forward_in_unplanned`
+(`_select_forward_balance_to_plan()`). The commitment of a commitment
+forward line is `14_forward_out_commit` and `12_forward_in_commit`
 (`_get_forward_commit_sql()`). The Net Budgets of all periods add up to
-what was allocated, and forwarding a commitment leaves the available
-budget of both periods as it was.
+what was allocated and planned, and forwarding a commitment leaves the
+available budget of both periods as it was.
+
+`budget.balance.forward._prepare_vals_forward()` reviews the analytics of
+the sheets of the source period and the ones carried in to it
+(`_get_carried_in_analytics()`), with their balances by KPI where the
+period controls the budget by KPI (`_get_balances()`). Before the preview
+and on completion, `_refresh_amount_balance()` lowers the lines to the
+balance left, and refuses an analytic that would carry more than it
+has.

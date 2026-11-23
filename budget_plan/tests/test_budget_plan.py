@@ -369,11 +369,13 @@ class TestBudgetPlan(BudgetControlCommon):
             lambda control: control.analytic_account_id == self.costcenter1
         )
         self.assertEqual(target_control.budget_period_id, next_period)
-        # The sheet plans the new budget; the forward balance is its opening
-        # balance, on top of it
+        # The sheet plans the new budget, and the forward balance on top of
+        # it: neither is available until planned
         self.assertEqual(target_control.allocated_amount, 20.0)
         self.assertEqual(target_control.amount_forward_in, 30.0)
-        self.assertEqual(target_control.amount_net_budget, 30.0)
+        self.assertEqual(target_control.amount_forward_unplanned, 30.0)
+        self.assertEqual(target_control.amount_net_budget, 0.0)
+        self.assertEqual(target_control.diff_amount, 20.0 + 30.0)
 
         with self.assertRaisesRegex(ValidationError, "cannot be negative"):
             self.create_budget_plan(

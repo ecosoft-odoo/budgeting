@@ -414,12 +414,17 @@ class BudgetDoclineMixin(models.AbstractModel):
                 scoped_analytic = analytic.with_context(
                     budget_period_ids=budget_period.ids
                 )
+                # The Net Budget: the budget with what was forwarded in and
+                # out, as the balance and the consumption add up to it
+                net_budget = (
+                    scoped_analytic.amount_balance + scoped_analytic.amount_consumed
+                )
                 analytic_values.append(
                     {
                         "id": analytic.id,
                         "name": analytic.display_name,
-                        "budget": FloatConverter.value_to_html(
-                            scoped_analytic.amount_budget,
+                        "net_budget": FloatConverter.value_to_html(
+                            net_budget,
                             {"decimal_precision": "Budget Precision"},
                         ),
                         "consumed": FloatConverter.value_to_html(

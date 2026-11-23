@@ -66,14 +66,14 @@
                     domain="[('budget_state', 'in', ['cancel', False])]"
                 />
                 <filter
-                    name="forward_balance_in"
+                    name="forward_in"
                     string="Forward In"
-                    domain="[('amount_type', '=', '11_forward_in')]"
+                    domain="[('amount_type', 'in', ['11_forward_in_balance', '12_forward_in_commit'])]"
                 />
                 <filter
-                    name="forward_balance_out"
+                    name="forward_out"
                     string="Forward Out"
-                    domain="[('amount_type', '=', '12_forward_out')]"
+                    domain="[('amount_type', 'in', ['13_forward_out_balance', '14_forward_out_commit'])]"
                 />
                 <separator orientation="vertical" />
                 <filter

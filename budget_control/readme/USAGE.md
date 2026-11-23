@@ -134,23 +134,36 @@ Followings are sample steps to start with,
       In), so the commitment does not use the budget planned there. A
       commitment not used in that period is carried again by the next one.
     - **Forward Budget Balance** carries the available balance of each
-      analytic. Adjust the amounts or remove lines that must lapse before
-      completing the forward. Once done, the balance leaves the source
-      period (Forward Out) and enters the target period (Forward In): it is
-      available at once, on top of the budget planned on the sheet.
+      analytic, of its sheet or carried in to the period, e.g. a period
+      without sheet. Where the period controls the budget by KPI, each KPI
+      has its line and keeps its KPI, unless one has a deficit. Adjust the
+      amounts or remove lines that must lapse before completing the
+      forward: a balance used since the review is no longer carried. Once
+      done, the balance leaves the source period (Forward Out) and enters
+      the target period (Forward In), to plan: the budget control sheet of
+      the target period shows it as Balance Carried In, and plans it in the
+      table of the balance carried in, by KPI and date range, next to the
+      table of the new budget. The sheet is submitted once both are
+      planned. Until then, the balance is Not Planned, and not available.
+      A forward is not cancelled while the sheet plans its balance: lower
+      that plan first.
 
     Both forwards run in any order: forwarding commitments does not change
     the available balance of a period, as their budget leaves with them.
-    The budget control sheet and Budget Monitoring show Forward In, Forward
-    Out and the Net Budget of each period (Budget + Forward In - Forward
-    Out).
+    The budget control sheet shows Forward In, Not Planned, Forward Out and
+    the Net Budget of each period (Budget + Forward In - Not Planned -
+    Forward Out). Budget Monitoring splits them by forward: Forward In -
+    Balance, Forward In - To Plan (what the sheet does not plan yet, as a
+    negative amount), Forward In - Commitment, Forward Out - Balance and
+    Forward Out - Commitment. The Budget Figure of a document line shows the
+    Net Budget, what is used of it, and what is available.
 
     - Create the target-period Budget Plan. It takes the yearly analytics of
       the period and the continuing ones budgeted the period before, and
       shows their Forward Balance next to their New Budget.
 
-    A forwarded balance has no KPI: a period controlled by Analytic & KPI
-    still needs the budget of each KPI on its sheet.
+    A forwarded commitment needs no plan: it takes its budget, with its
+    KPI, along.
 
     Lifetime analytics are not carried forward: their commitments and
     balance remain available for their complete duration.

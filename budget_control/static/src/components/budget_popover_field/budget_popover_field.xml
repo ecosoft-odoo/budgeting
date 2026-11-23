@@ -3,7 +3,7 @@
     <t t-name="budget_control.BudgetPopoverField">
         <button
             t-if="this.jsonValue().analytic"
-            class="btn border-0 oi p-1 text-primary"
+            class="btn border-0 oi p-0 text-primary"
             t-on-click.stop="this.showPopup"
             data-icon="info"
             title="Budget Figure"
@@ -21,9 +21,9 @@
                     <table class="table table-sm mb-0">
                         <tbody>
                             <tr>
-                                <td class="text-muted">Planned</td>
+                                <td class="text-muted">Net Budget</td>
                                 <td class="text-end text-nowrap">
-                                    <t t-out="item.budget" />
+                                    <t t-out="item.net_budget" />
                                 </td>
                             </tr>
                             <tr>

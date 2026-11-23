@@ -251,6 +251,11 @@
                             />
                             <field name="released_amount" />
                             <field
+                                name="amount_carried_in"
+                                invisible="not amount_carried_in"
+                            />
+                            <field name="amount_carried_planned" invisible="1" />
+                            <field
                                 name="diff_amount"
                                 decoration-danger="diff_amount != 0.0"
                             />
@@ -295,6 +300,28 @@
                                         <field name="amount" />
                                     </list>
                                 </field>
+                                <!-- Plan of the balance carried in -->
+                                <div
+                                    name="carried_plan"
+                                    colspan="2"
+                                    invisible="not amount_carried_in and not amount_carried_planned"
+                                >
+                                    <separator string="Balance Carried In" />
+                                    <field
+                                        name="carried_line_ids"
+                                        widget="x2many_2d_matrix"
+                                        field_x_axis="date_range_id"
+                                        field_y_axis="kpi_id"
+                                        field_value="amount_carried"
+                                        readonly="state not in ['draft', 'submit']"
+                                    >
+                                        <list limit="1000000">
+                                            <field name="date_range_id" />
+                                            <field name="kpi_id" />
+                                            <field name="amount_carried" />
+                                        </list>
+                                    </field>
+                                </div>
                                 <!-- Totals Amount -->
                                 <group
                                     name="amount_budget"
@@ -302,6 +329,10 @@
                                 >
                                     <field name="amount_budget" />
                                     <field name="amount_forward_in" />
+                                    <field
+                                        name="amount_forward_unplanned"
+                                        invisible="not amount_forward_unplanned"
+                                    />
                                     <field name="amount_forward_out" />
                                     <field
                                         name="amount_net_budget"

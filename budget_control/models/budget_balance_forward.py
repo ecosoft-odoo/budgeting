@@ -1,7 +1,7 @@
 # Copyright 2020 Ecosoft Co., Ltd. (http://ecosoft.co.th)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 from odoo import Command, api, fields, models
 from odoo.exceptions import UserError, ValidationError
@@ -150,39 +150,157 @@ class BudgetBalanceForward(models.Model):
                     )
                 )
 
+    def _get_carried_in_analytics(self):
+        """Analytics the done forwards carried budget to in the source period:
+        a period may only use what was carried in, without a budget control
+        sheet."""
+        self.ensure_one()
+        domain = [
+            ("forward_id.state", "=", "done"),
+            ("forward_id.to_budget_period_id", "=", self.from_budget_period_id.id),
+        ]
+        balances = self.env["budget.balance.forward.line"].sudo().search(domain)
+        commits = self.env["budget.commit.forward.line"].sudo().search(domain)
+        analytics = (
+            balances.to_analytic_account_id
+            | balances.accumulate_analytic_account_id
+            | commits.to_analytic_account_id
+        )
+        if self.company_ids:
+            analytics = analytics.filtered(
+                lambda analytic: (
+                    not analytic.company_id or analytic.company_id in self.company_ids
+                )
+            )
+        return analytics
+
+    def _get_balances(self, analytics):
+        """``{(analytic id, KPI id): available}`` of ``analytics`` in the source
+        period: by KPI where the period controls the budget by KPI, else with
+        no KPI (``False``)."""
+        self.ensure_one()
+        period = self.from_budget_period_id
+        groupby = ["analytic_account_id"]
+        if period.control_level == "analytic_kpi":
+            groupby.append("kpi_id")
+        # The monitoring is a view of the budget moves
+        self.env.flush_all()
+        groups = (
+            self.env["budget.monitor.report"]
+            .sudo()
+            ._read_group(
+                [
+                    ("analytic_account_id", "in", analytics.ids),
+                    ("budget_period_id", "=", period.id),
+                ],
+                groupby,
+                ["amount:sum"],
+            )
+        )
+        balances = {}
+        for analytic, *kpi, amount in groups:
+            kpi_id = kpi[0].id if kpi else False
+            balances[(analytic.id, kpi_id)] = amount
+        return balances
+
     def _prepare_vals_forward(self):
         """One line for each analytic of the active budget control sheets of
-        the period, with its available balance. Forwarded commitments take
-        their budget with them, so the balance is the same before or after
-        they are forwarded."""
+        the period, or carried in to it, with its available balance: one for
+        each KPI where the period controls the budget by KPI, unless a KPI has
+        a deficit. Forwarded commitments take their budget with them, so the
+        balance is the same before or after they are forwarded."""
         self.ensure_one()
-        forward = self.with_context(budget_period_ids=self.from_budget_period_id.ids)
         # Analyic Account from budget control sheet of the previous year
-        BudgetControl = forward.env["budget.control"]
+        BudgetControl = self.env["budget.control"]
         bc_domain = [
-            ("budget_period_id", "=", forward.from_budget_period_id.id),
+            ("budget_period_id", "=", self.from_budget_period_id.id),
             ("active", "=", True),
             ("state", "!=", "cancel"),
         ]
-        if forward.company_ids:
-            bc_domain += [("company_ids", "in", forward.company_ids.ids)]
+        if self.company_ids:
+            bc_domain += [("company_ids", "in", self.company_ids.ids)]
         budget_controls = BudgetControl.search(bc_domain)
         analytics = budget_controls.mapped("analytic_account_id")
+        analytics |= self._get_carried_in_analytics()
         # Analytics another forward of the period carries are skipped
-        analytic_dup_ids = forward._get_other_forward_lines().analytic_account_id.ids
+        analytics -= self._get_other_forward_lines().analytic_account_id
+        balances = defaultdict(dict)
+        for (analytic_id, kpi_id), amount in self._get_balances(analytics).items():
+            balances[analytic_id][kpi_id] = amount
         value_dict = []
         for analytic in analytics:
-            if analytic.id in analytic_dup_ids:
-                continue
-            value_dict.append(
-                {
-                    "forward_id": forward.id,
-                    "analytic_account_id": analytic.id,
-                    "amount_balance": analytic.amount_balance,
-                    "amount_balance_forward": max(analytic.amount_balance, 0),
-                }
-            )
+            # Fully used KPIs carry nothing
+            kpi_balances = {
+                kpi_id: amount
+                for kpi_id, amount in balances[analytic.id].items()
+                if amount
+            }
+            # A KPI deficit, or a balance without KPI, is netted: the analytic
+            # carries its balance in one line without KPI
+            if False in kpi_balances or any(
+                amount < 0 for amount in kpi_balances.values()
+            ):
+                kpi_balances = {False: sum(kpi_balances.values())}
+            for kpi_id, amount in (kpi_balances or {False: 0.0}).items():
+                value_dict.append(
+                    {
+                        "forward_id": self.id,
+                        "analytic_account_id": analytic.id,
+                        "kpi_id": kpi_id,
+                        "amount_balance": amount,
+                        "amount_balance_forward": max(amount, 0),
+                    }
+                )
         return value_dict
+
+    def _refresh_amount_balance(self):
+        """The lines carry no more than their balance when the forward
+        completes, e.g. after a bill since the review: the Forward gives way
+        first, then the Accumulate. An analytic whose lines still carry more
+        than it has, after a KPI deficit since the review, is reviewed
+        again."""
+        for forward in self.sudo():
+            lines = forward.forward_line_ids
+            balances = forward._get_balances(lines.analytic_account_id)
+            totals = Counter()
+            for (analytic_id, _kpi_id), amount in balances.items():
+                totals[analytic_id] += amount
+            currency = forward.currency_id or self.env.company.currency_id
+            carried = Counter()
+            for line in lines:
+                analytic = line.analytic_account_id
+                # A line without KPI carries the balance of its analytic
+                amount = (
+                    balances.get((analytic.id, line.kpi_id.id), 0.0)
+                    if line.kpi_id
+                    else totals[analytic.id]
+                )
+                if currency.compare_amounts(amount, line.amount_balance) < 0:
+                    accumulate = min(line.amount_balance_accumulate, max(amount, 0))
+                    line.write(
+                        {
+                            "amount_balance": amount,
+                            "amount_balance_forward": max(amount, 0) - accumulate,
+                        }
+                    )
+                carried[analytic] += (
+                    line.amount_balance_forward + line.amount_balance_accumulate
+                )
+            for analytic, amount in carried.items():
+                available = totals[analytic.id]
+                if currency.compare_amounts(amount, max(available, 0)) > 0:
+                    raise UserError(
+                        self.env._(
+                            "%(analytic)s has %(available)s available in "
+                            "%(period)s, less than the %(amount)s its lines "
+                            "carry: reset the forward to draft and review it "
+                            "again.",
+                            analytic=analytic.display_name,
+                            available=format_amount(self.env, available, currency),
+                            period=forward.from_budget_period_id.display_name,
+                            amount=format_amount(self.env, amount, currency),
+                        )
+                    )
 
     def action_review_budget_balance(self):
         for rec in self:
@@ -237,6 +355,7 @@ class BudgetBalanceForward(models.Model):
     def preview_budget_balance_forward_info(self):
         self.ensure_one()
         self._check_forward_targets()
+        self._refresh_amount_balance()
         wizard = self.env.ref("budget_control.view_budget_balance_forward_info_form")
         forward_vals = self._get_forward_initial_balance()
         return {
@@ -314,6 +433,9 @@ class BudgetBalanceForward(models.Model):
             [
                 "amount_budget",
                 "amount_forward_in",
+                "amount_forward_unplanned",
+                "amount_carried_in",
+                "diff_amount",
                 "amount_net_budget",
                 "amount_forward_out",
                 "amount_actual",
@@ -333,9 +455,11 @@ class BudgetBalanceForward(models.Model):
         )
 
     def _check_can_cancel(self):
-        """A done forward is cancelled, or reset to draft, only while its
-        target analytics still have the balance it carried to them: the
-        budget would be overdrawn otherwise."""
+        """A done forward is cancelled, or reset to draft, only while the
+        budget control sheets of its target analytics plan no more than the
+        balance carried in without it: their plan would be unfunded
+        otherwise."""
+        ForwardLine = self.env["budget.balance.forward.line"]
         for rec in self.sudo().filtered(lambda forward: forward.state == "done"):
             period = rec.to_budget_period_id
             carried = Counter()
@@ -344,25 +468,43 @@ class BudgetBalanceForward(models.Model):
                 carried[line.accumulate_analytic_account_id] += (
                     line.amount_balance_accumulate
                 )
-            for analytic, amount in carried.items():
-                if not analytic or not amount:
-                    continue
-                currency = rec.currency_id or self.env.company.currency_id
-                available = analytic.with_context(
-                    budget_period_ids=period.ids
-                ).amount_balance
-                if currency.compare_amounts(available, amount) < 0:
+            analytics = self.env["account.analytic.account"].union(
+                *(
+                    analytic
+                    for analytic, amount in carried.items()
+                    if analytic and amount
+                )
+            )
+            if not analytics:
+                continue
+            received = ForwardLine._get_forward_balance_map(period.ids, analytics.ids)
+            controls = (
+                self.env["budget.control"]
+                .sudo()
+                .search(
+                    [
+                        ("budget_period_id", "=", period.id),
+                        ("analytic_account_id", "in", analytics.ids),
+                        ("state", "!=", "cancel"),
+                    ]
+                )
+            )
+            currency = rec.currency_id or self.env.company.currency_id
+            for control in controls:
+                analytic = control.analytic_account_id
+                left = received[(period.id, analytic.id)] - carried[analytic]
+                planned = control.amount_carried_planned
+                if currency.compare_amounts(planned, left) > 0:
                     raise UserError(
                         self.env._(
-                            "You cannot cancel %(forward)s: %(analytic)s has "
-                            "%(available)s available in %(period)s, less than the "
-                            "%(amount)s carried there. Return its commitments or "
-                            "actuals of that period first.",
+                            "You cannot cancel %(forward)s: %(control)s plans "
+                            "%(planned)s of the balance carried in, more than the "
+                            "%(left)s left without it. Lower its plan of the "
+                            "balance carried in first.",
                             forward=rec.display_name,
-                            analytic=analytic.display_name,
-                            available=format_amount(self.env, available, currency),
-                            period=period.display_name,
-                            amount=format_amount(self.env, amount, currency),
+                            control=control.display_name,
+                            planned=format_amount(self.env, planned, currency),
+                            left=format_amount(self.env, left, currency),
                         )
                     )
 
@@ -371,6 +513,7 @@ class BudgetBalanceForward(models.Model):
         for forward in self:
             forward._check_forward_targets()
             forward._check_forward_duplicates()
+            forward._refresh_amount_balance()
             forward.write({"state": "done"})
 
     def action_cancel(self):
@@ -439,6 +582,13 @@ class BudgetBalanceForwardLine(models.Model):
         index=True,
         required=True,
         readonly=True,
+    )
+    kpi_id = fields.Many2one(
+        comodel_name="budget.kpi",
+        string="KPI",
+        readonly=True,
+        help="KPI of the balance, which it keeps, where the source period "
+        "controls the budget by KPI.",
     )
     amount_balance = fields.Monetary(
         string="Balance",

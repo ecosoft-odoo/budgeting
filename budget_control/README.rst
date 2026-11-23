@@ -142,9 +142,11 @@ Budget Control Core Features:
   Active controls from a Fiscal Period are proposed in the audited
   Forward Budget Balance document. A budget manager reviews the
   analytics and amounts before posting them to the next Fiscal Period,
-  on the analytic each continues as. Once the commitments are forwarded,
-  the balance carries their budget too. Lifetime periods already span
-  their complete duration and cannot use carry forward.
+  on the analytic each continues as. The budget control sheet of the
+  next period plans the balance carried in, by KPI and date range.
+  Commitments and balances are forwarded in any order: a forwarded
+  commitment takes its budget along. Lifetime periods already span their
+  complete duration and cannot use carry forward.
 
 Extended Modules:
 -----------------
@@ -346,23 +348,37 @@ Followings are sample steps to start with,
      planned there. A commitment not used in that period is carried
      again by the next one.
    - **Forward Budget Balance** carries the available balance of each
-     analytic. Adjust the amounts or remove lines that must lapse before
-     completing the forward. Once done, the balance leaves the source
-     period (Forward Out) and enters the target period (Forward In): it
-     is available at once, on top of the budget planned on the sheet.
+     analytic, of its sheet or carried in to the period, e.g. a period
+     without sheet. Where the period controls the budget by KPI, each
+     KPI has its line and keeps its KPI, unless one has a deficit.
+     Adjust the amounts or remove lines that must lapse before
+     completing the forward: a balance used since the review is no
+     longer carried. Once done, the balance leaves the source period
+     (Forward Out) and enters the target period (Forward In), to plan:
+     the budget control sheet of the target period shows it as Balance
+     Carried In, and plans it in the table of the balance carried in, by
+     KPI and date range, next to the table of the new budget. The sheet
+     is submitted once both are planned. Until then, the balance is Not
+     Planned, and not available. A forward is not cancelled while the
+     sheet plans its balance: lower that plan first.
 
    Both forwards run in any order: forwarding commitments does not
    change the available balance of a period, as their budget leaves with
-   them. The budget control sheet and Budget Monitoring show Forward In,
-   Forward Out and the Net Budget of each period (Budget + Forward In -
-   Forward Out).
+   them. The budget control sheet shows Forward In, Not Planned, Forward
+   Out and the Net Budget of each period (Budget + Forward In - Not
+   Planned - Forward Out). Budget Monitoring splits them by forward:
+   Forward In - Balance, Forward In - To Plan (what the sheet does not
+   plan yet, as a negative amount), Forward In - Commitment, Forward Out
+   - Balance and Forward Out - Commitment. The Budget Figure of a
+   document line shows the Net Budget, what is used of it, and what is
+   available.
 
    - Create the target-period Budget Plan. It takes the yearly analytics
      of the period and the continuing ones budgeted the period before,
      and shows their Forward Balance next to their New Budget.
 
-   A forwarded balance has no KPI: a period controlled by Analytic & KPI
-   still needs the budget of each KPI on its sheet.
+   A forwarded commitment needs no plan: it takes its budget, with its
+   KPI, along.
 
    Lifetime analytics are not carried forward: their commitments and
    balance remain available for their complete duration.
@@ -455,13 +471,27 @@ a commitment takes a key before ``80_``. Its ``amount_group`` sums the
 types up as Net Budget (``_get_net_budget_amount_types()``: the budget,
 plus the budget forwarded in, less the one forwarded out), Commitment
 (any other type) and Actual: the three add up to the available budget. A
-done forward is a double entry, ``12_forward_out`` in its source period
-and ``11_forward_in`` in its target period: the balance of a balance
-forward line (``_get_forward_balance_sql()``), and the commitment of a
-commitment forward line, with its KPI (``_get_forward_commit_sql()``).
-The Net Budgets of all periods add up to what was allocated, and
+done forward is a double entry, out of its source period and into its
+target period, with the KPI of its line: the balance of a balance
+forward line, ``13_forward_out_balance``
+(``_select_forward_balance()``), and ``11_forward_in_balance`` as the
+``amount_carried`` of the budget control lines plan it
+(``_select_budget_carried()``); what they do not plan yet is
+``11_forward_in_balance`` with as much negative
+``11_forward_in_unplanned`` (``_select_forward_balance_to_plan()``). The
+commitment of a commitment forward line is ``14_forward_out_commit`` and
+``12_forward_in_commit`` (``_get_forward_commit_sql()``). The Net
+Budgets of all periods add up to what was allocated and planned, and
 forwarding a commitment leaves the available budget of both periods as
 it was.
+
+``budget.balance.forward._prepare_vals_forward()`` reviews the analytics
+of the sheets of the source period and the ones carried in to it
+(``_get_carried_in_analytics()``), with their balances by KPI where the
+period controls the budget by KPI (``_get_balances()``). Before the
+preview and on completion, ``_refresh_amount_balance()`` lowers the
+lines to the balance left, and refuses an analytic that would carry more
+than it has.
 
 Bug Tracker
 ===========

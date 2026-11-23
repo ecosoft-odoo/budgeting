@@ -20,7 +20,7 @@
                     optional="show"
                     nolabel="1"
                     string="Budget Figure"
-                    width="12px"
+                    width="20px"
                     widget="budget_popover"
                     groups="budget_control.group_budget_control_user"
                 />

@@ -15,7 +15,7 @@ export class BudgetPopover extends Component {
 
 /**
  * Budget figures of the analytic accounts of a document line, read from a
- * JSON char field: {"title": "...", "analytic": [{id, name, budget,
+ * JSON char field: {"title": "...", "analytic": [{id, name, net_budget,
  * consumed, balance}, ...]}.
  */
 export class BudgetPopoverField extends Component {

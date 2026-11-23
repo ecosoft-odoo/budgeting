@@ -478,9 +478,11 @@ control sheet to other</p>
 <p>Active controls from a Fiscal Period are proposed in the audited
 Forward Budget Balance document. A budget manager reviews the
 analytics and amounts before posting them to the next Fiscal Period,
-on the analytic each continues as. Once the commitments are forwarded,
-the balance carries their budget too. Lifetime periods already span
-their complete duration and cannot use carry forward.</p>
+on the analytic each continues as. The budget control sheet of the
+next period plans the balance carried in, by KPI and date range.
+Commitments and balances are forwarded in any order: a forwarded
+commitment takes its budget along. Lifetime periods already span their
+complete duration and cannot use carry forward.</p>
 </li>
 </ul>
 </div>
@@ -680,23 +682,37 @@ period (Forward In), so the commitment does not use the budget
 planned there. A commitment not used in that period is carried
 again by the next one.</li>
 <li><strong>Forward Budget Balance</strong> carries the available balance of each
-analytic. Adjust the amounts or remove lines that must lapse before
-completing the forward. Once done, the balance leaves the source
-period (Forward Out) and enters the target period (Forward In): it
-is available at once, on top of the budget planned on the sheet.</li>
+analytic, of its sheet or carried in to the period, e.g. a period
+without sheet. Where the period controls the budget by KPI, each
+KPI has its line and keeps its KPI, unless one has a deficit.
+Adjust the amounts or remove lines that must lapse before
+completing the forward: a balance used since the review is no
+longer carried. Once done, the balance leaves the source period
+(Forward Out) and enters the target period (Forward In), to plan:
+the budget control sheet of the target period shows it as Balance
+Carried In, and plans it in the table of the balance carried in, by
+KPI and date range, next to the table of the new budget. The sheet
+is submitted once both are planned. Until then, the balance is Not
+Planned, and not available. A forward is not cancelled while the
+sheet plans its balance: lower that plan first.</li>
 </ul>
 <p>Both forwards run in any order: forwarding commitments does not
 change the available balance of a period, as their budget leaves with
-them. The budget control sheet and Budget Monitoring show Forward In,
-Forward Out and the Net Budget of each period (Budget + Forward In -
-Forward Out).</p>
+them. The budget control sheet shows Forward In, Not Planned, Forward
+Out and the Net Budget of each period (Budget + Forward In - Not
+Planned - Forward Out). Budget Monitoring splits them by forward:
+Forward In - Balance, Forward In - To Plan (what the sheet does not
+plan yet, as a negative amount), Forward In - Commitment, Forward Out
+- Balance and Forward Out - Commitment. The Budget Figure of a
+document line shows the Net Budget, what is used of it, and what is
+available.</p>
 <ul class="simple">
 <li>Create the target-period Budget Plan. It takes the yearly analytics
 of the period and the continuing ones budgeted the period before,
 and shows their Forward Balance next to their New Budget.</li>
 </ul>
-<p>A forwarded balance has no KPI: a period controlled by Analytic &amp; KPI
-still needs the budget of each KPI on its sheet.</p>
+<p>A forwarded commitment needs no plan: it takes its budget, with its
+KPI, along.</p>
 <p>Lifetime analytics are not carried forward: their commitments and
 balance remain available for their complete duration.</p>
 </li>
@@ -785,13 +801,26 @@ a commitment takes a key before <tt class="docutils literal">80_</tt>. Its <tt c
 types up as Net Budget (<tt class="docutils literal">_get_net_budget_amount_types()</tt>: the budget,
 plus the budget forwarded in, less the one forwarded out), Commitment
 (any other type) and Actual: the three add up to the available budget. A
-done forward is a double entry, <tt class="docutils literal">12_forward_out</tt> in its source period
-and <tt class="docutils literal">11_forward_in</tt> in its target period: the balance of a balance
-forward line (<tt class="docutils literal">_get_forward_balance_sql()</tt>), and the commitment of a
-commitment forward line, with its KPI (<tt class="docutils literal">_get_forward_commit_sql()</tt>).
-The Net Budgets of all periods add up to what was allocated, and
+done forward is a double entry, out of its source period and into its
+target period, with the KPI of its line: the balance of a balance
+forward line, <tt class="docutils literal">13_forward_out_balance</tt>
+(<tt class="docutils literal">_select_forward_balance()</tt>), and <tt class="docutils literal">11_forward_in_balance</tt> as the
+<tt class="docutils literal">amount_carried</tt> of the budget control lines plan it
+(<tt class="docutils literal">_select_budget_carried()</tt>); what they do not plan yet is
+<tt class="docutils literal">11_forward_in_balance</tt> with as much negative
+<tt class="docutils literal">11_forward_in_unplanned</tt> (<tt class="docutils literal">_select_forward_balance_to_plan()</tt>). The
+commitment of a commitment forward line is <tt class="docutils literal">14_forward_out_commit</tt> and
+<tt class="docutils literal">12_forward_in_commit</tt> (<tt class="docutils literal">_get_forward_commit_sql()</tt>). The Net
+Budgets of all periods add up to what was allocated and planned, and
 forwarding a commitment leaves the available budget of both periods as
 it was.</p>
+<p><tt class="docutils literal">budget.balance.forward._prepare_vals_forward()</tt> reviews the analytics
+of the sheets of the source period and the ones carried in to it
+(<tt class="docutils literal">_get_carried_in_analytics()</tt>), with their balances by KPI where the
+period controls the budget by KPI (<tt class="docutils literal">_get_balances()</tt>). Before the
+preview and on completion, <tt class="docutils literal">_refresh_amount_balance()</tt> lowers the
+lines to the balance left, and refuses an analytic that would carry more
+than it has.</p>
 </div>
 <div class="section" id="bug-tracker">
 <h2><a class="toc-backref" href="#toc-entry-3">Bug Tracker</a></h2>

@@ -616,6 +616,9 @@ class BudgetPeriod(models.Model):
         if self.env.context.get("_budget_avail_cache") is None:
             self.env.flush_all()
         BudgetPeriod = self.with_context(skip_budget_flush=True)
+        net_budget_types = (
+            self._get_budget_monitor_report()._get_net_budget_amount_types()
+        )
         for control in controls:
             analytic_id = control["analytic_id"]
             # Get the KPI(s) to check the budget,
@@ -633,9 +636,10 @@ class BudgetPeriod(models.Model):
             query_data = BudgetPeriod.with_context(
                 control_level=budget_period.control_level
             )._get_budget_avaiable(analytic_id, template_lines)
-            # Check kpi not valid for budgeting when control level analytic & kpi
+            # Check kpi not valid for budgeting when control level analytic & kpi:
+            # it has a budget, planned or carried in
             data_budget = any(
-                query["amount_type"] == "10_budget" for query in query_data
+                query["amount_type"] in net_budget_types for query in query_data
             )
             if budget_period.control_level == "analytic_kpi" and not data_budget:
                 raise UserError(
@@ -689,38 +693,43 @@ class BudgetPeriod(models.Model):
         """
         budget_info = dict.fromkeys(query["info_cols"], 0)
         budget_info["amount_commit"] = 0
-        for col, (amount_type, is_commit) in query["info_cols"].items():
+        for col, (amount_types, is_commit) in query["info_cols"].items():
+            # A column sums one amount type, or a tuple of them
+            if isinstance(amount_types, str):
+                amount_types = (amount_types,)
             info = list(
                 filter(
-                    lambda dataset, amount_type=amount_type: (
-                        dataset["amount_type"] == amount_type
+                    lambda dataset, amount_types=amount_types: (
+                        dataset["amount_type"] in amount_types
                     ),
                     dataset,
                 )
             )
-            if len(info) > 1:
+            if len(info) > len(amount_types):
                 raise ValidationError(self.env._("Error retrieving budget info!"))
             if not info:
                 continue
-            amount = info[0]["amount"]
+            amount = sum(data["amount"] for data in info)
             if is_commit:
                 budget_info[col] = -amount  # Negate
                 budget_info["amount_commit"] += budget_info[col]
-            elif amount_type == "12_forward_out":
+            elif col in ("amount_forward_out", "amount_forward_unplanned"):
                 # The monitoring dataset stores outflows as negative ledger
-                # amounts. Present Forward Out as a positive business amount.
+                # amounts. Present them as positive business amounts.
                 budget_info[col] = -amount
-            elif amount_type == "80_actual":  # Negate consumed
+            elif "80_actual" in amount_types:  # Negate consumed
                 budget_info[col] = -amount
             else:
                 budget_info[col] = amount
         budget_info["amount_consumed"] = (
             budget_info["amount_commit"] + budget_info["amount_actual"]
         )
-        # The budget of the period, with the balances forwarded in and out
+        # The budget of the period, with the budgets forwarded in and out,
+        # but the balances forwarded in that are not planned yet
         budget_info["amount_net_budget"] = (
             budget_info["amount_budget"]
             + budget_info["amount_forward_in"]
+            - budget_info["amount_forward_unplanned"]
             - budget_info["amount_forward_out"]
         )
         budget_info["amount_balance"] = (
@@ -735,8 +744,16 @@ class BudgetPeriod(models.Model):
                     "10_budget",
                     False,
                 ),  # (amount_type, is_commit)
-                "amount_forward_in": ("11_forward_in", False),
-                "amount_forward_out": ("12_forward_out", False),
+                # Balances and commitments forwarded in and out
+                "amount_forward_in": (
+                    ("11_forward_in_balance", "12_forward_in_commit"),
+                    False,
+                ),
+                "amount_forward_out": (
+                    ("13_forward_out_balance", "14_forward_out_commit"),
+                    False,
+                ),
+                "amount_forward_unplanned": ("11_forward_in_unplanned", False),
                 "amount_actual": ("80_actual", False),
             },
             "fields": [

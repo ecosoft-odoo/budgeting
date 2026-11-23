@@ -79,11 +79,7 @@ class TestBudgetControlPurchase(get_budget_common_class()):
             ._read_group(
                 [
                     ("analytic_account_id", "in", analytics.ids),
-                    (
-                        "amount_type",
-                        "not in",
-                        ("10_budget", "11_forward_in", "12_forward_out"),
-                    ),
+                    ("amount_group", "!=", "budget"),
                 ],
                 ["budget_period_id", "analytic_account_id", "amount_type"],
                 ["amount:sum"],
@@ -953,19 +949,30 @@ class TestBudgetControlPurchase(get_budget_common_class()):
         info_line.forward_info_id.action_budget_balance_forward()
         self.assertEqual(
             get_amounts(self.budget_period),
-            {"10_budget": 2400.0, "12_forward_out": -2300.0, "80_actual": -100.0},
+            {
+                "10_budget": 2400.0,
+                "13_forward_out_balance": -2100.0,
+                "14_forward_out_commit": -200.0,
+                "80_actual": -100.0,
+            },
         )
+        # The balance waits for the plan of the period, without sheet yet
         self.assertEqual(
             get_amounts(period2),
-            {"11_forward_in": 2300.0, "30_po_commit": -200.0},
+            {
+                "11_forward_in_balance": 2100.0,
+                "11_forward_in_unplanned": -2100.0,
+                "12_forward_in_commit": 200.0,
+                "30_po_commit": -200.0,
+            },
         )
         self.assertEqual(
-            (get_balance(self.budget_period), get_balance(period2)), (0.0, 2100.0)
+            (get_balance(self.budget_period), get_balance(period2)), (0.0, 0.0)
         )
-        # The budget of the commitment keeps its KPI, the balance has none
+        # The budget of the commitment keeps its KPI
         self.assertEqual(
-            get_amounts(period2, "kpi_id", [("amount_type", "=", "11_forward_in")]),
-            {self.kpi1: 200.0, self.env["budget.kpi"]: 2100.0},
+            get_amounts(period2, "kpi_id", [("amount_group", "=", "budget")]),
+            {self.kpi1: 200.0},
         )
         # Back to draft, the commitment brings its budget back: the balances
         # stay
@@ -974,12 +981,139 @@ class TestBudgetControlPurchase(get_budget_common_class()):
             get_amounts(self.budget_period),
             {
                 "10_budget": 2400.0,
-                "12_forward_out": -2100.0,
+                "13_forward_out_balance": -2100.0,
                 "30_po_commit": -200.0,
                 "80_actual": -100.0,
             },
         )
-        self.assertEqual(get_amounts(period2), {"11_forward_in": 2100.0})
         self.assertEqual(
-            (get_balance(self.budget_period), get_balance(period2)), (0.0, 2100.0)
+            get_amounts(period2),
+            {"11_forward_in_balance": 2100.0, "11_forward_in_unplanned": -2100.0},
         )
+        self.assertEqual(
+            (get_balance(self.budget_period), get_balance(period2)), (0.0, 0.0)
+        )
+
+    @freeze_time("2001-02-01")
+    def test_13_forward_chain(self):
+        """Each period forwards its commitments and its balance, in any order,
+        and the next period plans the balance on its sheet, with no new
+        budget: what is left of a commitment and the balance go on to the
+        next period."""
+        purchase = self._create_purchase(
+            [
+                {
+                    "product_id": self.product1,
+                    "product_qty": 3,
+                    "price_unit": 100,
+                    "analytic_distribution": {str(self.costcenter1.id): 100},
+                }
+            ]
+        )
+        purchase.button_confirm()
+        periods = [self.budget_period] + [
+            self._create_period(self.year + n) for n in (1, 2)
+        ]
+        for year in (self.year + 1, self.year + 2):
+            self._create_date_range_quarter(year)
+        sheets = [
+            self.create_budget_control(self.costcenter1, 0.0, period)
+            for period in periods[1:]
+        ]
+
+        def bill_one(date):
+            with freeze_time(date):
+                bills = purchase.invoice_ids
+                purchase.action_create_invoice()
+                bill = (purchase.invoice_ids - bills).with_context(
+                    check_move_validity=False
+                )
+                bill.invoice_line_ids.quantity = 1
+                bill.invoice_date = bill.date
+                bill.action_post()
+
+        def forward_balance(source, target):
+            forward = self.env["budget.balance.forward"].create(
+                {
+                    "name": f"Balance to {target.name}",
+                    "from_budget_period_id": source.id,
+                    "to_budget_period_id": target.id,
+                }
+            )
+            forward.action_review_budget_balance()
+            forward.action_budget_balance_forward()
+
+        def plan_carried(sheet, amount):
+            self.assertEqual(sheet.amount_carried_in, amount)
+            self.assertEqual(sheet.diff_amount, amount)
+            sheet.line_ids[:1].amount_carried = amount
+            sheet.action_submit()
+
+        def get_amounts(period):
+            self.env.flush_all()
+            self.env.invalidate_all()
+            groups = (
+                self.env["budget.monitor.report"]
+                .sudo()
+                ._read_group(
+                    [
+                        ("analytic_account_id", "=", self.costcenter1.id),
+                        ("budget_period_id", "=", period.id),
+                    ],
+                    ["amount_type"],
+                    ["amount:sum"],
+                )
+            )
+            return {amount_type: amount for amount_type, amount in groups if amount}
+
+        def get_balances():
+            self.env.invalidate_all()
+            return [
+                self.costcenter1.with_context(
+                    budget_period_ids=period.ids
+                ).amount_balance
+                for period in periods
+            ]
+
+        bill_one(f"{self.year}-02-01")
+        # The commitments first, then the balance
+        self._forward_commitments(periods[1]).action_budget_commit_forward()
+        self.assertEqual(get_balances(), [2100.0, 0.0, 0.0])
+        forward_balance(periods[0], periods[1])
+        # Not available until the sheet of the period plans it
+        self.assertEqual(get_balances(), [0.0, 0.0, 0.0])
+        plan_carried(sheets[0], 2100.0)
+        self.assertEqual(get_balances(), [0.0, 2100.0, 0.0])
+        bill_one(f"{self.year + 1}-03-01")
+        # The balance first, then the commitments
+        forward_balance(periods[1], periods[2])
+        self._forward_commitments(periods[2]).action_budget_commit_forward()
+        plan_carried(sheets[1], 2100.0)
+        self.assertEqual(
+            get_amounts(periods[0]),
+            {
+                "10_budget": 2400.0,
+                "13_forward_out_balance": -2100.0,
+                "14_forward_out_commit": -200.0,
+                "80_actual": -100.0,
+            },
+        )
+        self.assertEqual(
+            get_amounts(periods[1]),
+            {
+                "11_forward_in_balance": 2100.0,
+                "12_forward_in_commit": 200.0,
+                "13_forward_out_balance": -2100.0,
+                "14_forward_out_commit": -100.0,
+                "80_actual": -100.0,
+            },
+        )
+        self.assertEqual(
+            get_amounts(periods[2]),
+            {
+                "11_forward_in_balance": 2100.0,
+                "12_forward_in_commit": 100.0,
+                "30_po_commit": -100.0,
+            },
+        )
+        self.assertEqual(get_balances(), [0.0, 0.0, 2100.0])

@@ -116,9 +116,11 @@ module,
   Active controls from a Fiscal Period are proposed in the audited Forward
   Budget Balance document. A budget manager reviews the analytics and amounts
   before posting them to the next Fiscal Period, on the analytic each
-  continues as. Once the commitments are forwarded, the balance carries
-  their budget too. Lifetime periods already span their complete duration
-  and cannot use carry forward.
+  continues as. The budget control sheet of the next period plans the
+  balance carried in, by KPI and date range. Commitments and balances are
+  forwarded in any order: a forwarded commitment takes its budget along.
+  Lifetime periods already span their complete duration and cannot use
+  carry forward.
 
 ## Extended Modules:
 

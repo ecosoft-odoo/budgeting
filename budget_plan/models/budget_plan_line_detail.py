@@ -116,11 +116,7 @@ class BudgetPlanLineDetail(models.Model):
                 [
                     ("analytic_account_id", "=", analytic.id),
                     ("budget_period_id", "=", budget_period.id),
-                    (
-                        "amount_type",
-                        "not in",
-                        ("10_budget", "11_forward_in", "12_forward_out"),
-                    ),
+                    ("amount_group", "!=", "budget"),
                 ],
                 list(fnames),
                 ["amount:sum"],

@@ -24,6 +24,7 @@
             <list editable="bottom" create="0" decoration-info="forward_changed">
                 <field name="forward_changed" column_invisible="1" />
                 <field name="analytic_account_id" />
+                <field name="kpi_id" optional="show" />
                 <field name="currency_id" column_invisible="1" />
                 <field name="amount_balance" />
                 <widget name="budget_forward_arrow" width="32px" />
@@ -136,7 +137,9 @@
                                     This operation finds the available balance of each analytic in the source period,
                                     and carries it as <b
                                 >Initial Available</b> to its Carry Forward Analytic (and Accumulate Analytic).
-                                    Forward the commitments of the period first: the balance then carries their budget too.
+                                    Commitments and balances are forwarded in any order: a forwarded commitment takes its own budget.
+                                    Where the source period controls the budget by KPI, each KPI has its line and keeps its KPI, unless one has a deficit.
+                                    A balance used since the review is no longer carried when the forward completes.
                                 </p>
                                 <p>
                                     <ol>

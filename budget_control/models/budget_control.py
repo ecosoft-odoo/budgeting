@@ -6,7 +6,7 @@ from datetime import timedelta
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import float_compare
+from odoo.tools import float_compare, format_amount
 
 
 class BudgetControl(models.Model):
@@ -111,8 +111,28 @@ class BudgetControl(models.Model):
         help="Total amount for transfer current",
     )
     diff_amount = fields.Monetary(
+        string="To Plan",
         compute="_compute_diff_amount",
-        help="Diff from Released - Budget",
+        help="What the plan tables do not plan yet: Released - Budget, and "
+        "Balance Carried In - its plan.",
+    )
+    carried_line_ids = fields.One2many(
+        comodel_name="budget.control.line",
+        inverse_name="budget_control_id",
+        string="Carried Plan",
+        help="The plan table of the balance carried in, by KPI and date range.",
+    )
+    amount_carried_in = fields.Monetary(
+        string="Balance Carried In",
+        compute="_compute_amount_carried_in",
+        help="Balance carried in to the analytic in the period by done balance "
+        "forwards: the plan table of the balance carried in plans it, by KPI "
+        "and date range, before it is available.",
+    )
+    amount_carried_planned = fields.Monetary(
+        string="Carried Planned",
+        compute="_compute_amount_carried_in",
+        help="Sum of the plan table of the balance carried in.",
     )
     amount_budget = fields.Monetary(
         string="Budget",
@@ -126,10 +146,16 @@ class BudgetControl(models.Model):
         "the period: the balance of done balance forwards and the commitments "
         "of done commitment forwards.",
     )
+    amount_forward_unplanned = fields.Monetary(
+        string="Not Planned",
+        compute="_compute_budget_info",
+        help="Balance carried in that the plan table of the balance carried in "
+        "does not plan yet: it is not available until planned.",
+    )
     amount_net_budget = fields.Monetary(
         string="Net Budget",
         compute="_compute_budget_info",
-        help="Net Budget = Budget + Forward In - Forward Out.",
+        help="Net Budget = Budget + Forward In - Not Planned - Forward Out.",
     )
     amount_forward_out = fields.Monetary(
         string="Forward Out",
@@ -389,10 +415,32 @@ class BudgetControl(models.Model):
         for rec in self:
             rec.released_amount = rec.allocated_amount + rec.transferred_amount
 
-    @api.depends("released_amount", "amount_budget")
+    @api.depends(
+        "released_amount",
+        "amount_budget",
+        "amount_carried_in",
+        "line_ids.amount_carried",
+    )
     def _compute_diff_amount(self):
         for rec in self:
-            rec.diff_amount = rec.released_amount - rec.amount_budget
+            rec.diff_amount = (
+                rec.released_amount
+                - rec.amount_budget
+                + rec.amount_carried_in
+                - rec.amount_carried_planned
+            )
+
+    @api.depends("analytic_account_id", "budget_period_id", "line_ids.amount_carried")
+    def _compute_amount_carried_in(self):
+        carried = self.env["budget.balance.forward.line"]._get_forward_balance_map(
+            self.mapped("budget_period_id").ids,
+            self.mapped("analytic_account_id").ids,
+        )
+        for rec in self:
+            rec.amount_carried_in = carried[
+                (rec.budget_period_id.id, rec.analytic_account_id.id)
+            ]
+            rec.amount_carried_planned = sum(rec.line_ids.mapped("amount_carried"))
 
     def _filter_by_budget_control(self, val):
         return (
@@ -433,6 +481,7 @@ class BudgetControl(models.Model):
 
     @api.depends(
         "line_ids.amount",
+        "line_ids.amount_carried",
         "line_ids.analytic_account_id",
         "analytic_account_id",
         "budget_period_id",
@@ -469,6 +518,24 @@ class BudgetControl(models.Model):
                         "released amount %(amount)s %(symbol)s",
                         amount=f"{rec.released_amount:,.2f}",
                         symbol=rec.currency_id.symbol,
+                    )
+                )
+            # The balance carried in is planned too
+            if rec.currency_id.compare_amounts(
+                rec.amount_carried_planned, rec.amount_carried_in
+            ):
+                raise UserError(
+                    self.env._(
+                        "%(control)s plans %(planned)s of the balance carried in: "
+                        "plan all its %(amount)s in the plan table of the balance "
+                        "carried in.",
+                        control=rec.display_name,
+                        planned=format_amount(
+                            self.env, rec.amount_carried_planned, rec.currency_id
+                        ),
+                        amount=format_amount(
+                            self.env, rec.amount_carried_in, rec.currency_id
+                        ),
                     )
                 )
 
@@ -542,10 +609,11 @@ class BudgetControl(models.Model):
             # convert dict to list
             domain_item = [(k, "=", v) for k, v in dict_value.items()]
             line_amount = self.line_ids.search_read(
-                domain=domain_item, fields=["amount"], limit=1
+                domain=domain_item, fields=["amount", "amount_carried"], limit=1
             )
             if line_amount:
                 dict_value["amount"] = line_amount[0].get("amount", 0.0)
+                dict_value["amount_carried"] = line_amount[0].get("amount_carried", 0.0)
         return dict_value
 
     def _check_date_range_coverage(self, date_ranges):
@@ -703,6 +771,11 @@ class BudgetControlLine(models.Model):
     analytic_account_id = fields.Many2one(comodel_name="account.analytic.account")
     amount = fields.Float(
         digits="Budget Precision",
+    )
+    amount_carried = fields.Float(
+        string="Balance Carried In",
+        digits="Budget Precision",
+        help="Part of the balance carried in to the period that the line plans.",
     )
     template_line_id = fields.Many2one(
         comodel_name="budget.template.line",

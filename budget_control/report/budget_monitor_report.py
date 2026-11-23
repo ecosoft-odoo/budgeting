@@ -72,9 +72,16 @@ class BudgetMonitorReport(models.Model):
     @api.model
     def _get_net_budget_amount_types(self):
         """Amount types that make the Net Budget of a period: its budget and
-        the balances forwarded in and out of it. Any other type but the
-        actuals is a commitment."""
-        return ["10_budget", "11_forward_in", "12_forward_out"]
+        the budgets forwarded in and out of it, balances and commitments. Any
+        other type but the actuals is a commitment."""
+        return [
+            "10_budget",
+            "11_forward_in_balance",
+            "11_forward_in_unplanned",
+            "12_forward_in_commit",
+            "13_forward_out_balance",
+            "14_forward_out_commit",
+        ]
 
     @api.model
     def _from(self) -> SQL:
@@ -155,6 +162,8 @@ class BudgetMonitorReport(models.Model):
             ),
             self._get_consumed_sql("80_actual", self._where_actual()),
             SQL("(%s)", self._select_forward_balance()),
+            SQL("(%s)", self._select_budget_carried()),
+            SQL("(%s)", self._select_forward_balance_to_plan()),
             SQL("(%s)", self._select_forward_commit()),
         ]
 
@@ -164,36 +173,109 @@ class BudgetMonitorReport(models.Model):
 
     @api.model
     def _select_forward_balance(self) -> SQL:
-        """Balance forwards of the done forwards: out of their source period
-        (negative), and in their target period (positive), for the analytic
-        the balance is carried to and for the one it accumulates on.
+        """Balances of the done balance forwards out of their source period
+        (negative), with the KPI of the line if any. The target period plans
+        them on its budget control sheet, see ``_select_budget_carried()``.
 
         A forward moves budget between periods like a double entry, so the
         budgets of all periods still add up to what was allocated."""
-        return SQL(" UNION ALL ").join(
-            [
-                self._get_forward_balance_sql(
-                    "12_forward_out",
-                    13000000000,
-                    "line.analytic_account_id",
-                    "-(line.amount_balance_forward + line.amount_balance_accumulate)",
-                    "from_period",
-                ),
-                self._get_forward_balance_sql(
-                    "11_forward_in",
-                    11000000000,
-                    "line.to_analytic_account_id",
-                    "line.amount_balance_forward",
-                    "to_period",
-                ),
-                self._get_forward_balance_sql(
-                    "11_forward_in",
-                    11500000000,
-                    "line.accumulate_analytic_account_id",
-                    "line.amount_balance_accumulate",
-                    "to_period",
-                ),
-            ]
+        return self._get_forward_balance_sql(
+            "13_forward_out_balance",
+            13000000000,
+            "line.analytic_account_id",
+            "-(line.amount_balance_forward + line.amount_balance_accumulate)",
+            "from_period",
+        )
+
+    @api.model
+    def _select_budget_carried(self) -> SQL:
+        """Balances forwarded in that the budget control sheets plan, on
+        their KPI and date: Forward In - Balance."""
+        select = self._select_budget()
+        select[0] = self._select_budget_base(
+            amount_type="11_forward_in_balance",
+            amount="a.amount_carried",
+            id_offset=15000000000,
+        )[0]
+        return SQL(
+            "SELECT * FROM (SELECT %s %s) carried WHERE carried.amount != 0",
+            SQL(", ".join(select[key] for key in sorted(select))),
+            self._from_budget(),
+        )
+
+    @api.model
+    def _select_forward_balance_to_plan(self) -> SQL:
+        """Balances forwarded in to an analytic in a period that its budget
+        control sheet does not plan yet: Forward In - Balance, and as much
+        Forward In - To Plan, with no KPI. They are not available until
+        planned."""
+        extra_columns = self._select_forward_balance_extra()
+        extra_columns[95] = (
+            "rest.period_id AS source_period_id, NULL::integer AS source_company_id"
+        )
+        extra_select = ", ".join(extra_columns[key] for key in sorted(extra_columns))
+        return SQL(
+            f"""
+            SELECT
+                sign.id_offset + rest.row_id AS id,
+                NULL AS res_id,
+                NULL::integer AS kpi_id,
+                rest.analytic_id AS analytic_account_id,
+                analytic.plan_id AS analytic_plan,
+                period.bm_date_from AS date,
+                sign.amount_type,
+                sign.factor * rest.amount AS amount,
+                NULL::integer AS product_id,
+                NULL::integer AS account_id,
+                NULL AS reference,
+                NULL AS source_document,
+                NULL::char AS budget_state,
+                FALSE AS fwd_commit,
+                NULL AS companies,
+                TRUE AS active,
+                {extra_select}
+            FROM (
+                SELECT
+                    row_number() OVER (ORDER BY legs.period_id, legs.analytic_id)
+                        AS row_id,
+                    legs.analytic_id, legs.period_id, SUM(legs.amount) AS amount
+                FROM (
+                    SELECT line.to_analytic_account_id AS analytic_id,
+                        forward.to_budget_period_id AS period_id,
+                        line.amount_balance_forward AS amount
+                    FROM budget_balance_forward_line line
+                    INNER JOIN budget_balance_forward forward
+                        ON forward.id = line.forward_id
+                    WHERE forward.state = 'done'
+                        AND line.to_analytic_account_id IS NOT NULL
+                    UNION ALL
+                    SELECT line.accumulate_analytic_account_id,
+                        forward.to_budget_period_id,
+                        line.amount_balance_accumulate
+                    FROM budget_balance_forward_line line
+                    INNER JOIN budget_balance_forward forward
+                        ON forward.id = line.forward_id
+                    WHERE forward.state = 'done'
+                        AND line.accumulate_analytic_account_id IS NOT NULL
+                    UNION ALL
+                    SELECT a.analytic_account_id, b.budget_period_id,
+                        -a.amount_carried
+                    FROM budget_control_line a
+                    INNER JOIN budget_control b ON a.budget_control_id = b.id
+                    WHERE {self._get_where_budget()} AND a.amount_carried != 0
+                ) legs
+                GROUP BY legs.analytic_id, legs.period_id
+                HAVING ROUND(SUM(legs.amount)::numeric, 6) != 0
+            ) rest
+            INNER JOIN budget_period period ON period.id = rest.period_id
+            INNER JOIN account_analytic_account analytic
+                ON analytic.id = rest.analytic_id
+            CROSS JOIN (
+                VALUES
+                    ('11_forward_in_balance', 1, 16000000000),
+                    ('11_forward_in_unplanned', -1, 17000000000)
+            ) AS sign(amount_type, factor, id_offset)
+            """
         )
 
     @api.model
@@ -227,7 +309,7 @@ class BudgetMonitorReport(models.Model):
             SELECT
                 {id_offset} + line.id AS id,
                 'budget.balance.forward.line,' || line.id AS res_id,
-                NULL::integer AS kpi_id,
+                line.kpi_id,
                 {analytic} AS analytic_account_id,
                 forward_analytic.plan_id AS analytic_plan,
                 {period}.{date} AS date,
@@ -267,7 +349,7 @@ class BudgetMonitorReport(models.Model):
         return SQL(" UNION ALL ").join(
             [
                 self._get_forward_commit_sql(
-                    "12_forward_out",
+                    "14_forward_out_commit",
                     14000000000,
                     "line.analytic_account_id",
                     "-line.amount_commit",
@@ -276,7 +358,7 @@ class BudgetMonitorReport(models.Model):
                     "line.company_id AS source_company_id",
                 ),
                 self._get_forward_commit_sql(
-                    "11_forward_in",
+                    "12_forward_in_commit",
                     12000000000,
                     "line.to_analytic_account_id",
                     "line.amount_commit",
@@ -435,17 +517,21 @@ class BudgetMonitorReport(models.Model):
             select[90] = self._select_plan_columns_null()
         return select
 
-    def _select_budget_base(self):
+    def _select_budget_base(
+        self, amount_type="10_budget", amount="a.amount", id_offset=10000000000
+    ):
+        """Columns of the rows of the budget control lines: their planned
+        ``amount`` (SQL code) of ``amount_type``."""
         return {
-            0: """
-            10000000000 + a.id as id,
+            0: f"""
+            {id_offset} + a.id as id,
             'budget.control.line,' || a.id as res_id,
             a.kpi_id,
             a.analytic_account_id,
             b.analytic_plan,
             a.date_to as date,  -- approx date
-            '10_budget' as amount_type,
-            a.amount as amount,
+            '{amount_type}' as amount_type,
+            {amount} as amount,
             null::integer as product_id,
             null::integer as account_id,
             b.name as reference,
