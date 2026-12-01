@@ -1,10 +1,9 @@
 # Copyright 2020 Ecosoft Co., Ltd. (http://ecosoft.co.th)
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
-from datetime import datetime
-
 from freezegun import freeze_time
 
+from odoo import fields
 from odoo.exceptions import UserError
 from odoo.tests import Form, tagged
 
@@ -25,7 +24,7 @@ class TestBudgetActivityPurchase(TestBudgetActivity):
         view_id = "purchase.purchase_order_form"
         with Form(Purchase, view=view_id) as po:
             po.partner_id = self.vendor
-            po.date_order = datetime.today()
+            po.date_order = fields.Datetime.now()
             for po_line in po_lines:
                 with po.order_line.new() as line:
                     line.product_id = po_line["product_id"]
