@@ -10,10 +10,11 @@
                     column_invisible="not context.get('show_transfer')"
                 />
                 <field name="budget_period_id" column_invisible="1" />
+                <field name="budget_control_domain" column_invisible="1" />
                 <field
                     name="budget_control_from_id"
                     options="{'no_create_edit': True, 'no_open': True, 'no_create': True}"
-                    domain="[('budget_period_id', '=', budget_period_id)]"
+                    domain="budget_control_domain"
                 />
                 <field name="state_from" optional="hide" />
                 <field name="amount_from_available" string="Available" />
@@ -21,7 +22,7 @@
                 <field
                     name="budget_control_to_id"
                     options="{'no_create_edit': True, 'no_open': True, 'no_create': True}"
-                    domain="[('budget_period_id', '=', budget_period_id)]"
+                    domain="budget_control_domain"
                 />
                 <field name="state_to" optional="hide" />
                 <field name="amount_to_available" string="Available" />
@@ -42,12 +43,19 @@
                             <field name="transfer_id" invisible="1" />
                             <field name="currency_id" invisible="1" />
                             <field name="budget_period_id" invisible="1" />
-                            <field name="budget_control_from_id" />
+                            <field name="budget_control_domain" invisible="1" />
+                            <field
+                                name="budget_control_from_id"
+                                domain="budget_control_domain"
+                            />
                             <field name="state_from" />
                             <field name="amount_from_available" string="Available" />
                         </group>
                         <group name="budget_transfer_item_right">
-                            <field name="budget_control_to_id" />
+                            <field
+                                name="budget_control_to_id"
+                                domain="budget_control_domain"
+                            />
                             <field name="state_to" />
                             <field name="amount_to_available" string="Available" />
                         </group>

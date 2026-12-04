@@ -106,6 +106,9 @@ Followings are sample steps to start with,
     Analytic Accounts** actions; allocate them directly on their dedicated
     Budget Control instead.
 
+    A Budget Transfer of a fiscal period moves budget between its sheets and
+    the Lifetime budgets whose period overlaps it.
+
 9.  Close a year: carry commitments and balances to the next period
 
     An analytic is used in one of two ways:
