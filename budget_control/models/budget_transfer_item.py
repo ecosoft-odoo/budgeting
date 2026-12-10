@@ -3,6 +3,7 @@
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
+from odoo.fields import Domain
 from odoo.tools import float_compare
 
 
@@ -20,6 +21,7 @@ class BudgetTransferItem(models.Model):
         comodel_name="budget.period",
         related="transfer_id.budget_period_id",
     )
+    budget_control_domain = fields.Json(compute="_compute_budget_control_domain")
     budget_control_from_id = fields.Many2one(
         comodel_name="budget.control",
         string="From",
@@ -58,6 +60,37 @@ class BudgetTransferItem(models.Model):
         default=lambda self: self.env.user.company_id.currency_id,
     )
     state = fields.Selection(related="transfer_id.state", store=True)
+
+    @api.depends("budget_period_id")
+    def _compute_budget_control_domain(self):
+        for item in self:
+            item.budget_control_domain = list(
+                item._get_budget_control_domain(item.budget_period_id)
+            )
+
+    @api.model
+    def _get_budget_control_domain(self, budget_period):
+        """Sheets a transfer of budget_period moves budget between: those of
+        the period and, for a fiscal one, the Lifetime sheets whose period
+        overlaps it."""
+        domain = Domain("budget_period_id", "=", budget_period.id)
+        if budget_period.budget_scope == "fiscal":
+            domain |= Domain(
+                [
+                    ("budget_period_id.budget_scope", "=", "lifetime"),
+                    (
+                        "budget_period_id.bm_date_from",
+                        "<=",
+                        fields.Date.to_string(budget_period.bm_date_to),
+                    ),
+                    (
+                        "budget_period_id.bm_date_to",
+                        ">=",
+                        fields.Date.to_string(budget_period.bm_date_from),
+                    ),
+                ]
+            )
+        return domain
 
     def _add_context(self):
         """Add context to self"""

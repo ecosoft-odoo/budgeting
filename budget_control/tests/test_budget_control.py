@@ -3160,3 +3160,62 @@ class TestBudgetControl(get_budget_common_class()):
             keys = Monitor._fields["amount_type"].get_values(self.env)
         self.assertEqual(keys, sorted(keys))
         self.assertEqual(keys[-2:], ["30_test_commit", "80_actual"])
+
+    @freeze_time("2001-02-01")
+    def test_49_budget_transfer_lifetime(self):
+        """A fiscal transfer also moves budget to and from the Lifetime sheets
+        whose period overlaps it."""
+        analytic = self._create_lifetime_test_analytic("Lifetime Transfer")
+        setup_action = analytic.action_open_lifetime_budget_setup()
+        setup = (
+            self.env["budget.lifetime.setup"]
+            .with_context(**setup_action["context"])
+            .create(
+                {
+                    "date_from": "2001-03-01",
+                    "date_to": "2001-12-31",
+                    "template_id": self.template.id,
+                    "plan_date_range_type_id": self.date_range_type.id,
+                    "control_level": "analytic_kpi",
+                    "allocated_amount": 500.0,
+                }
+            )
+        )
+        lifetime = self.BudgetControl.browse(
+            setup.action_create_lifetime_budget()["res_id"]
+        )
+        transfer = self._create_budget_transfer(
+            budget_from=self.budget_control, budget_to=lifetime, amount=40.0
+        )
+        item = transfer.transfer_item_ids
+        self.assertEqual(transfer.budget_period_id, self.budget_period)
+        sheets = self.budget_control | lifetime
+        self.assertEqual(
+            self.BudgetControl.search(item.budget_control_domain) & sheets, sheets
+        )
+        transfer.action_submit()
+        transfer.action_transfer()
+        self.assertAlmostEqual(self.budget_control.released_amount, 2360.0)
+        self.assertAlmostEqual(lifetime.released_amount, 540.0)
+        transfer.action_reverse()
+        self.assertAlmostEqual(lifetime.released_amount, 500.0)
+
+        # A Lifetime period that does not overlap the fiscal one stays out
+        next_period = self.budget_period.copy(
+            {
+                "name": "Budget for FY2002",
+                "bm_date_from": "2002-01-01",
+                "bm_date_to": "2002-12-31",
+            }
+        )
+        self.assertNotIn(
+            lifetime,
+            self.BudgetControl.search(item._get_budget_control_domain(next_period)),
+        )
+        # A transfer of the Lifetime period keeps to its own sheet
+        self.assertEqual(
+            self.BudgetControl.search(
+                item._get_budget_control_domain(lifetime.budget_period_id)
+            ),
+            lifetime,
+        )
