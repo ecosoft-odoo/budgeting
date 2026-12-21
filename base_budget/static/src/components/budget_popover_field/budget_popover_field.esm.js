@@ -5,34 +5,42 @@ import {standardFieldProps} from "@web/views/fields/standard_field_props";
 import {usePopover} from "@web/core/popover/popover_hook";
 
 export class BudgetPopover extends Component {
-    static template = "budget_control.BudgetPopover";
+    static template = "base_budget.BudgetPopover";
     props = useProps({
         title: t.string().optional(),
-        analytic: t.array().optional([]),
+        items: t.array().optional([]),
         close: t.function().optional(),
     });
 }
 
 /**
- * Budget figures of the analytic accounts of a document line, read from a
- * JSON char field: {"title": "...", "analytic": [{id, name, budget,
- * consumed, balance}, ...]}.
+ * Budget figures of a document line, read from a JSON char field:
+ * {"title": "...", "items": [{id, name, budget, consumed, balance,
+ * overdrawn}, ...]}. The amounts come formatted; "overdrawn" shows the
+ * balance in red. Budget Control names the list "analytic".
  */
 export class BudgetPopoverField extends Component {
-    static template = "budget_control.BudgetPopoverField";
+    static template = "base_budget.BudgetPopoverField";
     props = useProps(standardFieldProps);
 
     jsonValue = computed(() =>
         JSON.parse(this.props.record.data[this.props.name] || "{}")
     );
 
+    items = computed(() => {
+        const value = this.jsonValue();
+        return value.items || value.analytic || [];
+    });
+
     setup() {
         this.popover = usePopover(BudgetPopover, {position: "top"});
     }
 
     showPopup(ev) {
-        const {title, analytic} = this.jsonValue();
-        this.popover.open(ev.currentTarget, {title, analytic: analytic || []});
+        this.popover.open(ev.currentTarget, {
+            title: this.jsonValue().title,
+            items: this.items(),
+        });
     }
 }
 
