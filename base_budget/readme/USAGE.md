@@ -17,7 +17,10 @@ line.json_budget_popover = json.dumps({
         "consumed": "120.00",
         "balance": "-20.00",
         "overdrawn": True,  # the balance shows in red
+        "labels": {"balance": _("Over")},  # Optional: this item's own names
     }],
+    # Optional: names of the figures, Planned, Used and Available by default.
+    "labels": {"budget": _("Received"), "consumed": _("Spent"), "balance": _("Left")},
 })
 ```
 

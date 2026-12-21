@@ -94,7 +94,10 @@ msgid ""
 "           \"consumed\": \"120.00\",\n"
 "           \"balance\": \"-20.00\",\n"
 "           \"overdrawn\": True,  # the balance shows in red\n"
+"           \"labels\": {\"balance\": _(\"Over\")},  # Optional: this item's own names\n"
 "       }],\n"
+"       # Optional: names of the figures, Planned, Used and Available by default.\n"
+"       \"labels\": {\"budget\": _(\"Received\"), \"consumed\": _(\"Spent\"), \"balance\": _(\"Left\")},\n"
 "   })\n"
 "\n"
 ".. code:: xml\n"
@@ -183,7 +186,7 @@ msgstr ""
 
 #. module: base_budget
 #. odoo-javascript
-#: code:addons/base_budget/static/src/components/budget_popover_field/budget_popover_field.xml:0
+#: code:addons/base_budget/static/src/components/budget_popover_field/budget_popover_field.esm.js:0
 msgid "Available"
 msgstr ""
 
@@ -419,7 +422,7 @@ msgstr ""
 
 #. module: base_budget
 #. odoo-javascript
-#: code:addons/base_budget/static/src/components/budget_popover_field/budget_popover_field.xml:0
+#: code:addons/base_budget/static/src/components/budget_popover_field/budget_popover_field.esm.js:0
 msgid "Planned"
 msgstr ""
 
@@ -454,6 +457,6 @@ msgstr ""
 
 #. module: base_budget
 #. odoo-javascript
-#: code:addons/base_budget/static/src/components/budget_popover_field/budget_popover_field.xml:0
+#: code:addons/base_budget/static/src/components/budget_popover_field/budget_popover_field.esm.js:0
 msgid "Used"
 msgstr ""

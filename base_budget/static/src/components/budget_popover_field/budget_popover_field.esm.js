@@ -9,15 +9,22 @@ export class BudgetPopover extends Component {
     props = useProps({
         title: t.string().optional(),
         items: t.array().optional([]),
+        labels: t.object(),
         close: t.function().optional(),
     });
+
+    label(item, key) {
+        return item.labels?.[key] || this.props.labels[key];
+    }
 }
 
 /**
  * Budget figures of a document line, read from a JSON char field:
  * {"title": "...", "items": [{id, name, budget, consumed, balance,
- * overdrawn}, ...]}. The amounts come formatted; "overdrawn" shows the
- * balance in red. Budget Control names the list "analytic".
+ * overdrawn}, ...], "labels": {budget, consumed, balance}}. The amounts come
+ * formatted; "overdrawn" shows the balance in red; "labels" is optional, also
+ * on an item.
+ * Budget Control names the list "analytic".
  */
 export class BudgetPopoverField extends Component {
     static template = "base_budget.BudgetPopoverField";
@@ -32,6 +39,13 @@ export class BudgetPopoverField extends Component {
         return value.items || value.analytic || [];
     });
 
+    labels = computed(() => ({
+        budget: _t("Planned"),
+        consumed: _t("Used"),
+        balance: _t("Available"),
+        ...this.jsonValue().labels,
+    }));
+
     setup() {
         this.popover = usePopover(BudgetPopover, {position: "top"});
     }
@@ -40,6 +54,7 @@ export class BudgetPopoverField extends Component {
         this.popover.open(ev.currentTarget, {
             title: this.jsonValue().title,
             items: this.items(),
+            labels: this.labels(),
         });
     }
 }
