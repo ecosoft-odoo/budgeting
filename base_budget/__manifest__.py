@@ -3,8 +3,8 @@
 
 {
     "name": "Base Budget",
-    "summary": "Budget periods shared by budget applications",
-    "version": "20.0.1.0.0",
+    "summary": "Budget periods and budget figures shared by budget applications",
+    "version": "20.0.1.1.0",
     "category": "Accounting",
     "license": "AGPL-3",
     "author": "Ecosoft, Odoo Community Association (OCA)",
@@ -14,6 +14,14 @@
         "security/ir.access.csv",
         "views/budget_period_view.xml",
     ],
+    "assets": {
+        "web.assets_backend": [
+            "base_budget/static/src/components/**/*",
+        ],
+        "web.assets_unit_tests": [
+            "base_budget/static/tests/**/*",
+        ],
+    },
     "installable": True,
     "maintainers": ["Saran440"],
     "development_status": "Alpha",
