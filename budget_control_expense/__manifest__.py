@@ -3,13 +3,14 @@
 
 {
     "name": "Budget Control on Expense",
-    "version": "18.0.1.5.0",
+    "version": "20.0.1.0.0",
     "license": "AGPL-3",
     "author": "Ecosoft, Odoo Community Association (OCA)",
     "website": "https://github.com/ecosoft-odoo/budgeting",
     "depends": ["budget_control", "hr_expense"],
     "data": [
-        "security/ir.model.access.csv",
+        "security/ir.access.csv",
+        "data/analytic_plan_data.xml",
         "views/expense_budget_move.xml",
         "views/budget_period_view.xml",
         "views/hr_expense_view.xml",

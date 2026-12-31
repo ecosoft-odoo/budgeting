@@ -31,10 +31,12 @@ class BudgetPeriod(models.Model):
         # Get period control budget.
         # if doctype is expense, check special control too.
         if doc_type == "expense":
-            return budget_period.filtered(
-                lambda bp: (
-                    (bp.control_budget and bp.expense)
-                    or (not bp.control_budget and bp.expense)
-                )
-            )
+            return budget_period.filtered("expense")
         return budget_period
+
+    @api.model
+    def _uncommit_origin_budget(self, doclines, doc_type):
+        res = super()._uncommit_origin_budget(doclines, doc_type)
+        if doc_type == "account":
+            doclines.expense_id.uncommit_expense_budget()
+        return res

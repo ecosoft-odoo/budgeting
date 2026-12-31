@@ -1,7 +1,3 @@
-.. image:: https://odoo-community.org/readme-banner-image
-   :target: https://odoo-community.org/get-involved?utm_source=readme
-   :alt: Odoo Community Association
-
 =========================
 Budget Control on Expense
 =========================
@@ -21,7 +17,7 @@ Budget Control on Expense
     :target: http://www.gnu.org/licenses/agpl-3.0-standalone.html
     :alt: License: AGPL-3
 .. |badge3| image:: https://img.shields.io/badge/github-ecosoft--odoo%2Fbudgeting-lightgray.png?logo=github
-    :target: https://github.com/ecosoft-odoo/budgeting/tree/18.0/budget_control_expense
+    :target: https://github.com/ecosoft-odoo/budgeting/tree/20.0/budget_control_expense
     :alt: ecosoft-odoo/budgeting
 
 |badge1| |badge2| |badge3|
@@ -29,12 +25,15 @@ Budget Control on Expense
 This module will create budget commitment for expense (to be used as
 alternate actual source in mis_builder)
 
-When expense report is approved, hr_expense.budget.commit is created,
-and when journal entry is posted, reversed hr_expense.budget.commit is
-created.
+When expense is approved, expense.budget.move is created, and when its
+journal entry is posted, reversed expense.budget.move is created. The
+commitment is back when the journal entry is reset to draft, canceled or
+reversed, and deleted when the expense is no longer approved.
 
-A new tab "Budget Commitment" is created on expense report for budget
-user to keep track of the committed budget.
+A new tab "Budget Commitment" is created on expense for budget user to
+keep track of the committed budget.
+
+An expense whose bill is sent separately does not commit: its bill does.
 
 .. IMPORTANT::
    This is an alpha version, the data model and design can change at any time without warning.
@@ -46,13 +45,64 @@ user to keep track of the committed budget.
 .. contents::
    :local:
 
+Development
+===========
+
+An expense is both the document and the line of its budget: it has no
+``_doc_rel``. Modules on top of this one extend the methods of
+``hr.expense``.
+
+**Expense reports.** A module adding ``hr.expense.sheet`` needs no code
+for the commitments and the budget checks when the report submits,
+approves, refuses and resets its expenses with their own methods: the
+expenses are checked together. What is left is to show the report:
+
+- ``sheet_id`` on ``expense.budget.move``, and the name of the report in
+  its ``_compute_reference()``, in ``_compute_source_document()`` of
+  ``account.budget.move`` and in ``_get_document_number()`` of
+  ``budget.commit.forward``.
+- ``recompute_budget_move()`` and ``close_budget_move()`` of the report
+  call those of its expenses.
+- ``_docline_rel = "expense_line_ids"`` and
+  ``_docline_type = "expense"`` on the report, for the modules checking
+  the budget of a document.
+- Do not set ``_doc_rel = "sheet_id"`` on the expense: an expense
+  without report could not commit, and a report is approved after its
+  expenses, too late for their commitment date.
+
+**Another budget table**, e.g. ``advance.budget.move``, inheriting
+``expense.budget.move``, for the expenses that are advances:
+
+- Let the internal users read it (``ir.access``): else a new computation
+  does not see its former moves, keeps them and commits twice.
+- Give ``alt_budget_move_model`` and ``alt_budget_move_field`` in
+  context to ``recompute_budget_move()``, ``close_budget_move()``,
+  ``commit_budget()`` and ``check_budget()`` of these expenses only.
+  Never to their ``write()`` or to the posting of journal entries:
+  journal items read the context too.
+- ``_compute_commit()`` is stored: choose the table by the expense, not
+  by the context.
+- ``_can_batch_budget_precommit()`` is false when there are such
+  expenses.
+- Leave them out of ``uncommit_expense_budget()``, which journal entries
+  call: their entries do not affect the budget.
+- Their draft journal entry follows a commitment forward with
+  ``_forward_draft_entry()``, as in ``_do_forward_commit()`` and
+  ``_do_approve()``.
+- Their page goes after the page ``budget_commit`` of the expense form.
+
+**Returning another commitment**, e.g. the one of the advance that an
+expense clears: extend ``recompute_budget_move()``, after ``super()``,
+and ``_uncommit_origin_budget()`` of ``budget.period``, with
+``doc_type`` ``expense``, for the check before the submission.
+
 Bug Tracker
 ===========
 
 Bugs are tracked on `GitHub Issues <https://github.com/ecosoft-odoo/budgeting/issues>`_.
 In case of trouble, please check there if your issue has already been reported.
 If you spotted it first, help us to smash it by providing a detailed and welcomed
-`feedback <https://github.com/ecosoft-odoo/budgeting/issues/new?body=module:%20budget_control_expense%0Aversion:%2018.0%0A%0A**Steps%20to%20reproduce**%0A-%20...%0A%0A**Current%20behavior**%0A%0A**Expected%20behavior**>`_.
+`feedback <https://github.com/ecosoft-odoo/budgeting/issues/new?body=module:%20budget_control_expense%0Aversion:%2020.0%0A%0A**Steps%20to%20reproduce**%0A-%20...%0A%0A**Current%20behavior**%0A%0A**Expected%20behavior**>`_.
 
 Do not contact contributors directly about support or help with technical issues.
 
@@ -87,6 +137,6 @@ Current maintainers:
 
 |maintainer-kittiu| |maintainer-ru3ix-bbb| |maintainer-Saran440| 
 
-This module is part of the `ecosoft-odoo/budgeting <https://github.com/ecosoft-odoo/budgeting/tree/18.0/budget_control_expense>`_ project on GitHub.
+This module is part of the `ecosoft-odoo/budgeting <https://github.com/ecosoft-odoo/budgeting/tree/20.0/budget_control_expense>`_ project on GitHub.
 
 You are welcome to contribute.

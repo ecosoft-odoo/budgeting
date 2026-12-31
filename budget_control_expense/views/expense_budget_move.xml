@@ -9,7 +9,6 @@
                 <group name="reference" string="Reference">
                     <group name="group_left">
                         <field name="expense_id" />
-                        <field name="sheet_id" />
                         <field name="move_line_id" />
                         <field name="move_id" />
                     </group>

@@ -11,7 +11,9 @@ class AccountMove(models.Model):
         """Uncommit budget for source expense document."""
         res = super().write(vals)
         if vals.get("state") in ("draft", "posted", "cancel"):
-            self.mapped("line_ids.expense_id")._call_budget_method_guarded(
-                "recompute_budget_move"
+            # Sudo: an accountant may not have access to the expenses.
+            # Those of the lines, not expense_ids: a reversal has no expense_ids.
+            self.sudo().line_ids.expense_id._call_budget_method_guarded(
+                "uncommit_expense_budget"
             )
         return res

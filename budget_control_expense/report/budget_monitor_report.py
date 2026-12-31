@@ -13,16 +13,7 @@ class BudgetMonitorReport(models.Model):
         return SQL("")
 
     @api.model
-    def _get_sql(self) -> SQL:
-        select_ex_query = self._select_statement("50_ex_commit")
-        key_select_list = sorted(select_ex_query.keys())
-        select_ex = ", ".join(select_ex_query[x] for x in key_select_list)
-        query_string = super()._get_sql()
-        query_string = SQL(
-            query_string.code
-            + "UNION ALL (SELECT %(select_ex)s %(from_ex)s %(where_ex)s)",
-            select_ex=SQL(select_ex),
-            from_ex=self._from_statement("50_ex_commit"),
-            where_ex=self._where_expense(),
-        )
-        return query_string
+    def _get_sql_branches(self) -> list:
+        return super()._get_sql_branches() + [
+            self._get_consumed_sql("50_ex_commit", self._where_expense())
+        ]

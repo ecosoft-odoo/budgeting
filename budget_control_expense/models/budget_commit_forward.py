@@ -26,14 +26,25 @@ class BudgetCommitForward(models.Model):
 
     def _get_document_number(self, doc):
         if doc._name == "hr.expense":
-            return f"{doc.sheet_id._name},{doc.sheet_id.id}"
+            return f"{doc._name},{doc.id}"
         return super()._get_document_number(doc)
 
-    def _get_base_domain_extension(self, res_model):
-        """For module extension"""
-        if res_model == "hr.expense":
-            return " AND a.state != 'cancel'"
-        return super()._get_base_domain_extension(res_model)
+    def _do_forward_commit(self, reverse=False):
+        """The journal entry of an expense is created on approval, before the
+        forward: carry it with the commitment."""
+        expenses = (
+            self.env["hr.expense"]
+            .sudo()
+            .browse(self.sudo().forward_expense_ids.mapped("res_id"))
+        )
+        distributions = {
+            expense: expense.fwd_analytic_distribution or expense.analytic_distribution
+            for expense in expenses
+        }
+        res = super()._do_forward_commit(reverse=reverse)
+        for expense, distribution in distributions.items():
+            expense._forward_draft_entry(distribution)
+        return res
 
 
 class BudgetCommitForwardLine(models.Model):
@@ -48,6 +59,6 @@ class BudgetCommitForwardLine(models.Model):
         ondelete={"hr.expense": "cascade"},
     )
     document_number = fields.Reference(
-        selection_add=[("hr.expense.sheet", "Expense Sheet")],
-        ondelete={"hr.expense.sheet": "cascade"},
+        selection_add=[("hr.expense", "Expense")],
+        ondelete={"hr.expense": "cascade"},
     )

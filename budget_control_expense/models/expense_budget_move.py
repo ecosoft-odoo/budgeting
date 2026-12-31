@@ -13,15 +13,8 @@ class ExpenseBudgetMove(models.Model):
         comodel_name="hr.expense",
         readonly=True,
         index=True,
-        help="Commit budget for this expense_id",
-    )
-    sheet_id = fields.Many2one(
-        comodel_name="hr.expense.sheet",
-        related="expense_id.sheet_id",
-        readonly=True,
-        store=True,
-        index=True,
         ondelete="cascade",
+        help="Commit budget for this expense_id",
     )
     move_id = fields.Many2one(
         comodel_name="account.move",
@@ -35,9 +28,9 @@ class ExpenseBudgetMove(models.Model):
         help="Uncommit budget from this move_line_id",
     )
 
-    @api.depends("sheet_id")
+    @api.depends("expense_id")
     def _compute_reference(self):
         for rec in self:
             rec.reference = (
-                rec.reference if rec.reference else rec.sheet_id.display_name
+                rec.reference if rec.reference else rec.expense_id.display_name
             )

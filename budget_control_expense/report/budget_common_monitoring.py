@@ -13,6 +13,6 @@ class BudgetCommonMonitoring(models.AbstractModel):
                 "model": ("hr.expense", "Expense"),
                 "type": ("50_ex_commit", "EX Commit"),
                 "budget_move": ("expense_budget_move", "expense_id"),
-                "source_doc": ("hr_expense_sheet", "sheet_id"),
+                "source_doc": ("hr_expense", "expense_id"),
             }
         ]
