@@ -3,8 +3,8 @@
 
 {
     "name": "Base Tier Validation - Check Budget",
-    "summary": "Add option to check budget when a tier is validated",
-    "version": "18.0.1.0.0",
+    "summary": "Add option to check budget on validation request and approval",
+    "version": "20.0.1.0.0",
     "category": "Tools",
     "website": "https://github.com/ecosoft-odoo/budgeting",
     "author": "Ecosoft, Odoo Community Association (OCA)",

@@ -7,4 +7,7 @@ from odoo import fields, models
 class TierDefinition(models.Model):
     _inherit = "tier.definition"
 
-    check_budget = fields.Boolean(help="Check budget with tier validation")
+    check_budget = fields.Boolean(
+        help="Check the budget of the document when the validation is requested "
+        "and again when this tier is validated."
+    )
