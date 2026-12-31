@@ -3,7 +3,7 @@
 
 {
     "name": "Budget Control",
-    "version": "20.0.1.1.2",
+    "version": "20.0.1.1.3",
     "category": "Accounting",
     "license": "AGPL-3",
     "author": "Ecosoft, Odoo Community Association (OCA)",

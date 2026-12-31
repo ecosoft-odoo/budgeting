@@ -4,7 +4,7 @@
 {
     "name": "Base Budget",
     "summary": "Budget periods and budget figures shared by budget applications",
-    "version": "20.0.1.1.0",
+    "version": "20.0.1.1.1",
     "category": "Accounting",
     "license": "AGPL-3",
     "author": "Ecosoft, Odoo Community Association (OCA)",

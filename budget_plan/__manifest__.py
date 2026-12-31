@@ -4,7 +4,7 @@
 {
     "name": "Budget Plan",
     "summary": "Allocate the budget of a period to analytic accounts",
-    "version": "20.0.1.0.0",
+    "version": "20.0.1.0.1",
     "category": "Accounting",
     "license": "AGPL-3",
     "author": "Ecosoft, Odoo Community Association (OCA)",
