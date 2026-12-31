@@ -93,16 +93,22 @@ class BudgetPlan(models.Model):
                 )
             )
 
+    def _get_analytic_companies(self, analytic):
+        """Companies of this plan that may use ``analytic``: for an analytic
+        account with a company, this company and its branches."""
+        self.ensure_one()
+        # A user may not read all of them, nor the parent company of a branch
+        companies = self.sudo().company_ids
+        if analytic.company_id:
+            companies = companies.filtered(
+                lambda company: analytic.company_id in company.parent_ids
+            )
+        return companies
+
     def _is_control_shared(self, control):
         """Whether ``control`` serves the companies of this plan that may use
         its analytic account."""
-        self.ensure_one()
-        companies = self.company_ids
-        analytic_company = control.analytic_account_id.company_id
-        if analytic_company:
-            companies = companies.filtered(
-                lambda company: analytic_company in company.parent_ids
-            )
+        companies = self._get_analytic_companies(control.analytic_account_id)
         return all(control._is_company_allowed(company) for company in companies)
 
     @api.depends("company_ids")
@@ -172,8 +178,13 @@ class BudgetPlan(models.Model):
                 "currency_id": currency_id,
                 "budget_plan_id": self.id,
             }
-            # A shared analytic is shared by the companies of the plan
-            | ({} if x.company_id else {"company_ids": self.company_ids.ids})
+            # The companies of the plan share the budget; by default it is for
+            # the company of the analytic
+            | (
+                {"company_ids": companies.ids}
+                if (companies := self._get_analytic_companies(x)) - x.company_id
+                else {}
+            )
             for x in analytic_plan
         ]
 

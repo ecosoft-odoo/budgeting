@@ -41,20 +41,16 @@ class TestBudgetPeriod(TransactionCase):
             self._create_period(
                 "FY2301 Branch", "2301-06-01", "2302-05-31", self.branch
             )
-        # Company periods: sibling companies may overlap, the parent and its
-        # branch may not
+        # Company periods: each company has its own, a branch and its parent
+        # company too
         company_period = self._create_period(
             "FY2302", "2302-01-01", "2302-12-31", self.company
         )
-        other_period = self._create_period(
-            "FY2302 Other", "2302-01-01", "2302-12-31", self.other_company
+        branch_period = self._create_period(
+            "FY2302 Branch", "2302-01-01", "2302-12-31", self.branch
         )
         with self.assertRaisesRegex(ValidationError, "overlaps"):
-            self._create_period(
-                "FY2302 Branch", "2302-06-01", "2302-06-30", self.branch
-            )
-        with self.assertRaisesRegex(ValidationError, "overlaps"):
-            other_period.company_ids = [Command.link(self.branch.id)]
+            branch_period.company_ids = [Command.link(self.company.id)]
         with self.assertRaisesRegex(ValidationError, "overlaps"):
             self._create_period("FY2302 All", "2302-12-31", "2303-12-30")
         # Adjacent periods do not overlap
@@ -71,11 +67,33 @@ class TestBudgetPeriod(TransactionCase):
         company_period = self._create_period(
             "FY2302", "2302-01-01", "2302-12-31", self.company
         )
-        # A branch takes the period of its parent company
+        # A branch follows the periods that list it, not those of its parent
+        self.assertFalse(
+            self.BudgetPeriod._get_fiscal_period("2302-05-15", self.branch)
+        )
+        company_period.company_ids |= self.branch
         self.assertEqual(
             self.BudgetPeriod._get_fiscal_period("2302-05-15", self.branch),
             company_period,
         )
+        self.assertFalse(
+            self.BudgetPeriod._get_fiscal_period("2302-05-15", self.other_company)
+        )
+        # The answers are cached, until the periods change
+        with self.assertQueryCount(0):
+            self.BudgetPeriod._get_fiscal_period("2302-05-15", self.branch)
+        company_period.bm_date_to = "2302-03-31"
+        self.assertFalse(
+            self.BudgetPeriod._get_fiscal_period("2302-05-15", self.branch)
+        )
+        company_period.write(
+            {"bm_date_to": "2302-12-31", "company_ids": [Command.clear()]}
+        )
+        self.assertEqual(
+            self.BudgetPeriod._get_fiscal_period("2302-05-15", self.other_company),
+            company_period,
+        )
+        company_period.unlink()
         self.assertFalse(
             self.BudgetPeriod._get_fiscal_period("2302-05-15", self.other_company)
         )
@@ -86,7 +104,9 @@ class TestBudgetPeriod(TransactionCase):
         )
         self.branch.active = False
         with self.assertRaisesRegex(ValidationError, "overlaps"):
-            self._create_period("FY2302", "2302-01-01", "2302-12-31", self.company)
+            self._create_period(
+                "FY2302", "2302-01-01", "2302-12-31", self.company | self.branch
+            )
         self.assertTrue(branch_period)
 
     def test_05_access(self):

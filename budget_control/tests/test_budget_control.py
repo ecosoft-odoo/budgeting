@@ -1258,6 +1258,7 @@ class TestBudgetControl(get_budget_common_class()):
         - Company A posts 2000 -> ok, A remaining = 400
         - Company A posts 500 -> error (A budget exhausted)
         - Company B posts 500 -> ok, B remaining = 1900 (separate independent budget)
+        - A branch of B is only controlled once the period and the budget list it
         """
         BudgetPeriod = self.env["budget.period"]
         company_a = self.env.company
@@ -1450,27 +1451,46 @@ class TestBudgetControl(get_budget_common_class()):
         )
         self.assertEqual(len(budget_rows), len(bc_a.line_ids))
         self.assertEqual(budget_rows.budget_period_id, period_a)
-        # A branch takes the period of its parent company
+        # A branch is not controlled by the budget of its parent company
         branch_b = self.env["res.company"].create(
             {"name": "Branch B (test_21)", "parent_id": company_b.id}
         )
-        self.env["account.budget.move"].create(
-            {
-                "date": "2001-03-01",
-                "analytic_account_id": analytic_b.id,
-                "account_id": account_kpi1_b.id,
-                "amount_currency": 123.0,
-                "debit": 123.0,
-                "credit": 0.0,
-                "company_id": branch_b.id,
-            }
+        accountant = new_test_user(
+            self.env,
+            login="test_branch_accountant",
+            groups="base.group_user,account.group_account_manager",
+            company_id=branch_b.id,
+            company_ids=[Command.set(branch_b.ids)],
         )
+        bill_branch = (
+            bill_b.copy({"company_id": branch_b.id, "invoice_date": "2001-02-01"})
+            .with_user(accountant)
+            .with_context(allowed_company_ids=branch_b.ids)
+        )
+        bill_branch.invoice_line_ids.price_unit = 1901
+        bill_branch.action_post()
         self.env.flush_all()
         rows = MonitorReport.search(
-            [("amount_type", "=", "80_actual"), ("amount", "=", -123.0)]
+            [("amount_type", "=", "80_actual"), ("reference", "=", bill_branch.name)]
         )
         self.assertEqual(len(rows), 1)
+        self.assertFalse(rows.budget_period_id)
+        bc_b.invalidate_recordset()
+        self.assertAlmostEqual(bc_b.amount_balance, 1900.0)
+        # ...until the period and the budget list it
+        period_b.company_ids |= branch_b
+        rows.invalidate_recordset()
         self.assertEqual(rows.budget_period_id, period_b)
+        bill_branch.button_draft()
+        with self.assertRaisesRegex(UserError, "is not allowed to use the budget"):
+            bill_branch.action_post()
+        self.assertFalse(bc_b.with_env(bill_branch.env)._is_company_allowed(branch_b))
+        bc_b.company_ids |= branch_b
+        with self.assertRaisesRegex(UserError, "Budget not sufficient"):
+            bill_branch.action_post()
+        bill_branch.invoice_line_ids.price_unit = 1900
+        bill_branch.action_post()
+        self.assertEqual(bill_branch.budget_move_ids.kpi_id, self.kpi1)
 
         # A shared analytic: each company checks the budget of its own period,
         # also when the lines of both are checked together
@@ -2102,6 +2122,15 @@ class TestBudgetControl(get_budget_common_class()):
         with self.assertRaisesRegex(UserError, "Budget not sufficient"):
             create_bills(1300.0).action_post()
         bills = create_bills(1200.0)
+        # Checked before posting, by batch or line by line: nothing is left behind
+        lines = bills.invoice_line_ids
+        for batch in (True, False):
+            with patch.object(
+                type(lines), "_can_batch_budget_precommit", return_value=batch
+            ):
+                self.env["budget.period"].check_budget_precommit(lines)
+            self.assertFalse(bills.budget_move_ids)
+            self.assertFalse(any(lines.mapped("date_commit")))
         bills.action_post()
         self.assertEqual(set(bills.mapped("state")), {"posted"})
         self.budget_control.invalidate_recordset()
@@ -2315,17 +2344,31 @@ class TestBudgetControl(get_budget_common_class()):
             scoped_period._get_eligible_budget_period(f"{self.year + 2}-01-01")
         )
 
-        # A company-specific Lifetime Period is not eligible in another company
+        # A company-specific Lifetime Period is not eligible in another company,
+        # nor in a branch, also for a user of the branch only
         period.company_ids = self.env.company
         self.assertEqual(
             scoped_period._get_eligible_budget_period(f"{self.year}-06-01"),
             period,
         )
-        self.assertFalse(
-            scoped_period.with_company(self.company_b)._get_eligible_budget_period(
-                f"{self.year}-06-01"
-            )
+        branch = self.env["res.company"].create(
+            {"name": "Branch (test_32)", "parent_id": self.env.company.id}
         )
+        branch_user = new_test_user(
+            self.env,
+            login="test_branch_user",
+            groups="base.group_user,analytic.group_analytic_accounting",
+            company_id=branch.id,
+            company_ids=[Command.set(branch.ids)],
+        )
+        for other_period in (
+            scoped_period.with_company(self.company_b),
+            scoped_period.with_company(branch),
+            scoped_period.with_user(branch_user),
+        ):
+            self.assertFalse(
+                other_period._get_eligible_budget_period(f"{self.year}-06-01")
+            )
 
         # Create a Lifetime Period by copying a reference period
         analytic = self._create_lifetime_test_analytic("Copied Lifetime Period")
@@ -2564,6 +2607,11 @@ class TestBudgetControl(get_budget_common_class()):
                 }
             )
         control.write({"analytic_account_id": analytic.id, "allocated_amount": 400})
+        # A cancelled sheet can be replaced, but not reopened next to the new one
+        control.action_cancel()
+        control.copy()
+        with self.assertRaisesRegex(UserError, "Multiple budget control"):
+            control.action_draft()
         # A Budget User manages the sheets they create
         user_control = self.BudgetControl.with_user(self.budget_user).create(
             {

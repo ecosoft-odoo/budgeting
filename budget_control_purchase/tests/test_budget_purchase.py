@@ -241,6 +241,14 @@ class TestBudgetControlPurchase(get_budget_common_class()):
         # Change qty to 1
         invoice.with_context(check_move_validity=False).invoice_line_ids[0].quantity = 1
         invoice.invoice_date = invoice.date
+        # Checked before posting, even in the next year: the PO is returned at the
+        # date of the bill, and nothing is left behind
+        invoice_lines = invoice.invoice_line_ids.with_context(force_date_commit=False)
+        with freeze_time("2002-01-05"):
+            self.env["budget.period"].check_budget_precommit(invoice_lines)
+        self.assertAlmostEqual(self.budget_control.amount_commit, 2400.0)
+        self.assertFalse(invoice.budget_move_ids)
+        self.assertFalse(invoice_lines.date_commit)
         invoice.action_post()
         # Posting a bill only adds its PO reversal; it must not rebuild the
         # original PO commitments (a costly O(lines) delete/create cycle).

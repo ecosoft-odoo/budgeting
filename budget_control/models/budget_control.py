@@ -95,9 +95,10 @@ class BudgetControl(models.Model):
         store=True,
         readonly=False,
         tracking=True,
-        help="Companies, with their branches, that may consume this budget: "
-        "the company of the analytic account, or for an analytic account "
-        "without company, the companies sharing it (empty: all companies).",
+        help="Companies that may consume this budget: the company of the "
+        "analytic account (add its branches to share it with them), or for an "
+        "analytic account without company, the companies sharing it (empty: all "
+        "companies).",
     )
     currency_id = fields.Many2one(
         comodel_name="res.currency",
@@ -226,35 +227,23 @@ class BudgetControl(models.Model):
     @api.constrains("active", "state", "analytic_account_id", "budget_period_id")
     def _check_budget_control_unique(self):
         """Not allow multiple active budget control on same period"""
-        analytic_ids = self.mapped("analytic_account_id").ids
-        period_ids = self.mapped("budget_period_id").ids
-        if not analytic_ids or not period_ids:
-            return  # Nothing to check if no data
-
-        query = """
-            SELECT analytic_account_id, budget_period_id, COUNT(*)
-            FROM budget_control
-            WHERE active = TRUE AND state != 'cancel'
-                AND analytic_account_id IN %s
-                AND budget_period_id IN %s
-            GROUP BY analytic_account_id, budget_period_id
-            HAVING COUNT(*) > 1
-        """
-        params = (tuple(analytic_ids), tuple(period_ids))
-
-        self.env.cr.execute(query, params)
-        res = self.env.cr.dictfetchall()
-        if not res:
-            return  # No duplicates found
-
-        analytic_ids = [x["analytic_account_id"] for x in res]
-        analytics = self.env["account.analytic.account"].browse(analytic_ids)
-        raise UserError(
-            self.env._(
-                "Multiple budget control on the same period for: %(analytics)s",
-                analytics=", ".join(analytics.mapped("name")),
-            )
+        duplicates = self.sudo()._read_group(
+            [
+                ("analytic_account_id", "in", self.analytic_account_id.ids),
+                ("budget_period_id", "in", self.budget_period_id.ids),
+                ("active", "=", True),
+                ("state", "!=", "cancel"),
+            ],
+            ["analytic_account_id", "budget_period_id"],
+            having=[("__count", ">", 1)],
         )
+        if duplicates:
+            raise UserError(
+                self.env._(
+                    "Multiple budget control on the same period for: %(analytics)s",
+                    analytics=", ".join(analytic.name for analytic, _ in duplicates),
+                )
+            )
 
     @api.constrains("analytic_account_id")
     def _check_analytic_control_budget(self):
@@ -285,7 +274,9 @@ class BudgetControl(models.Model):
     def _is_company_allowed(self, company):
         """Whether ``company`` may consume this budget."""
         self.ensure_one()
-        return not self.company_ids or bool(company.parent_ids & self.company_ids)
+        # Without sudo, companies the user cannot read look like no company
+        companies = self.sudo().company_ids
+        return not companies or company in companies
 
     @api.constrains("currency_id", "company_ids")
     def _check_currency_vs_companies(self):

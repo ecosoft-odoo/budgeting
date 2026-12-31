@@ -2,6 +2,7 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl).
 
 from collections import defaultdict
+from contextlib import closing
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
@@ -213,8 +214,7 @@ class BudgetPeriod(models.Model):
         # Check budget by group analytic. For case many budget periods in one document.
         # Pass 1: resolve each analytic account's group, no DB hit yet.
         groups = []
-        period_cache = {}
-        controls_cache = {}
+        analytic_ids_by_period = defaultdict(set)
         # Each document company checks the budget of its own periods
         company_groups = [
             (analytic_id, company, lines)
@@ -231,50 +231,33 @@ class BudgetPeriod(models.Model):
             if not date_commit:
                 continue
             date_commit = max(date_commit)
-            period_key = (analytic_id, date_commit, company.id)
-            scoped_period = BudgetPeriod.with_company(company).with_context(
+            CompanyPeriod = BudgetPeriod.with_company(company).with_context(
                 budget_analytic_id=analytic_id
             )
-            if period_key not in period_cache:
-                period_cache[period_key] = scoped_period._get_eligible_budget_period(
-                    date_commit, doc_type=doc_type
-                )
-            budget_period = period_cache[period_key]
+            budget_period = CompanyPeriod._get_eligible_budget_period(
+                date_commit, doc_type=doc_type
+            )
             if not budget_period:
                 continue
             # Find KPI controls only for this analytic. A line may contain several
             # analytics and consequently several budget moves.
-            controls_key = (budget_period.id, analytic_id, tuple(aa_doclines.ids))
-            if controls_key not in controls_cache:
-                controls_cache[controls_key] = scoped_period._prepare_controls(
-                    budget_period, aa_doclines
-                )
-            controls = [
-                control
-                for control in controls_cache[controls_key]
-                if control["analytic_id"] == analytic_id
-            ]
+            controls = CompanyPeriod._prepare_controls(budget_period, aa_doclines)
             if not controls:
                 continue
             groups.append((aa_doclines, date_commit, budget_period, controls, company))
+            analytic_ids_by_period[budget_period.id].add(analytic_id)
         if not groups:
             return
         # Validate each period's analytics in one query before the monitor scan.
-        analytic_ids_by_period = defaultdict(set)
-        for _doclines, _date, budget_period, controls, _company in groups:
-            analytic_ids_by_period[budget_period.id].update(
-                control["analytic_id"] for control in controls
-            )
         for budget_period_id, analytic_ids in analytic_ids_by_period.items():
             BudgetPeriod.env["account.analytic.account"].browse(
                 sorted(analytic_ids)
             )._check_budget_control_status(budget_period_id=budget_period_id)
         # Pass 2: one shared prefetch instead of one scan per control.
-        all_controls = [c for group in groups for c in group[3]]
-        periods = BudgetPeriod.browse(
-            sorted({period_id for group in groups for period_id in group[2].ids})
+        periods = BudgetPeriod.browse(sorted(analytic_ids_by_period))
+        avail_cache = periods._get_budget_available_cache(
+            [control for group in groups for control in group[3]]
         )
-        avail_cache = periods._get_budget_available_cache(all_controls)
         BudgetPeriod = BudgetPeriod.with_context(_budget_avail_cache=avail_cache)
         for aa_doclines, date_commit, budget_period, controls, company in groups:
             CompanyPeriod = BudgetPeriod.with_company(company)
@@ -290,56 +273,31 @@ class BudgetPeriod(models.Model):
                 date_commit=date_commit, doc_currency=currency, doclines=aa_doclines
             )._check_budget_available(controls, budget_period)
             if warnings:
-                msg = "\n".join(["Budget not sufficient,", "\n".join(warnings)])
-                raise UserError(msg)
+                raise UserError("\n".join(["Budget not sufficient,", *warnings]))
             # Check budget constraint following your customize condition
-            elif aa_doclines and budget_constraints and budget_period:
+            if budget_constraints:
                 CompanyPeriod.check_budget_constraint(budget_constraints, aa_doclines)
-        return
 
     @api.model
     def check_budget_precommit(self, doclines, doc_type="account"):
-        """Precommit check,
-        first do the normal commit, do checking, and remove commits"""
+        """Check the budget as if the documents were confirmed now: commit, check
+        and roll everything back."""
         if not doclines:
             return
         doclines = doclines.sudo()
-        # Allow precommit budget with related origin document (PO)
-        budget_moves_uncommit = False
-        if doc_type == "account":
-            budget_moves_uncommit = doclines.with_context(
-                force_commit=True
-            ).uncommit_purchase_budget()
-        # Batch only models that explicitly guarantee equivalence with their
-        # commit_budget() behavior. Other models keep the original line loop.
-        if doclines._can_batch_budget_precommit():
-            budget_moves, reset_date_lines = (
-                doclines._create_precommit_budget_moves_batch()
-            )
-            budget_move_groups = [budget_moves]
-        else:
-            budget_move_groups = []
-            reset_date_lines = doclines.filtered(lambda line: not line.date_commit)
-            for line in doclines:
-                budget_move = line.with_context(force_commit=True).commit_budget()
-                if budget_move:
-                    budget_move_groups.append(budget_move)
-        # Update database, so we can check budget with query.
-        flushed_models = set()
-        for budget_moves in budget_move_groups:
-            if budget_moves and budget_moves._name not in flushed_models:
-                budget_moves.flush_model()
-                flushed_models.add(budget_moves._name)
-        # Check Budget
-        self.env["budget.period"].check_budget(doclines, doc_type=doc_type)
-        # Remove commits
-        for budget_moves in budget_move_groups:
-            budget_moves.unlink()
-        # Delete date commit from system create auto only
-        reset_date_lines.write({"date_commit": False})
-        # Remove uncommit budget
-        if budget_moves_uncommit:
-            budget_moves_uncommit.unlink()
+        commit_lines = doclines.with_context(force_commit=True)
+        with closing(self.env.cr.savepoint()):
+            # Batch only models that explicitly guarantee equivalence with their
+            # commit_budget() behavior. Other models keep the original line loop.
+            if commit_lines._can_batch_budget_precommit():
+                commit_lines.recompute_budget_move_batch()
+            else:
+                for line in commit_lines:
+                    line.commit_budget()
+            # The origin document (PO) is returned at the date_commit just set
+            if doc_type == "account":
+                commit_lines.uncommit_purchase_budget()
+            self.check_budget(doclines, doc_type=doc_type)
 
     @api.model
     def check_over_returned_budget(self, docline, reverse=False):
@@ -376,36 +334,27 @@ class BudgetPeriod(models.Model):
         if not date:
             date = fields.Date.context_today(self)
         date = fields.Date.to_date(date)
-        BudgetPeriod = self.env["budget.period"]
-        analytic = self.env["account.analytic.account"]
-        analytic_id = self.env.context.get("budget_analytic_id")
-        if analytic_id:
-            analytic = analytic.browse(analytic_id).exists()
-
-        if analytic and analytic.budget_control_scope == "lifetime":
+        analytic = self.env["account.analytic.account"].browse(
+            self.env.context.get("budget_analytic_id")
+        )
+        if analytic.budget_control_scope == "lifetime":
+            # Without sudo, companies the user cannot read look like no company
+            companies = analytic.budget_period_id.sudo().company_ids
             budget_period = analytic.budget_period_id.filtered(
                 lambda period: (
                     period.budget_scope == "lifetime"
                     and period.bm_date_from <= date <= period.bm_date_to
-                    and (
-                        not period.company_ids
-                        or self.env.company.parent_ids & period.company_ids
-                    )
+                    and (not companies or self.env.company in companies)
                 )
             )
         else:
-            budget_period = BudgetPeriod._get_fiscal_period(date)
+            budget_period = self._get_fiscal_period(date)
         if not doc_type:
             return budget_period
         # Get period control budget.
         # if doctype is account, check special control too.
         if doc_type == "account":
-            return budget_period.filtered(
-                lambda bp: (
-                    (bp.control_budget and bp.account)
-                    or (not bp.control_budget and bp.account)
-                )
-            )
+            return budget_period.filtered("account")
         # Other module control budget must hook it for filter
         return budget_period
 
@@ -641,24 +590,19 @@ class BudgetPeriod(models.Model):
         This function is a CORE function, please modify carefully
         Author: Kitti U., Saran Lim.
         """
-        warnings = []
-        Analytic = self.env["account.analytic.account"]
-        template_lines = all_template_lines = budget_period.template_id.line_ids
         company = self.env.company
         doc_currency = self.env.context.get("doc_currency")
-        date_commit = self.env.context.get("date_commit")
-        # A shared cache is built only after flushing, and nothing is written
-        # while the control groups are checked. Without a cache, flush once here
-        # before the per-control fallback queries.
-        if self.env.context.get("_budget_avail_cache") is None:
-            self.env.flush_all()
-        BudgetPeriod = self.with_context(skip_budget_flush=True)
+        by_kpi = budget_period.control_level == "analytic_kpi"
+        BudgetPeriod = self.with_context(control_level=budget_period.control_level)
+        template_lines = all_template_lines = budget_period.template_id.line_ids
+        checked = set()
+        warnings = []
         for control in controls:
             analytic_id = control["analytic_id"]
             # Get the KPI(s) to check the budget,
             # in case the control level is set to "analytic_kpi"
-            if budget_period.control_level == "analytic_kpi":
-                template_lines = BudgetPeriod._get_filter_template_line(
+            if by_kpi:
+                template_lines = self._get_filter_template_line(
                     all_template_lines, control
                 )
                 if (
@@ -666,53 +610,41 @@ class BudgetPeriod(models.Model):
                     and budget_period.unmatched_account_policy == "skip"
                 ):
                     continue
-            # Get the available budget for the specified analytic account and KPI(s)
-            query_data = BudgetPeriod.with_context(
-                control_level=budget_period.control_level
-            )._get_budget_avaiable(analytic_id, template_lines)
+            # Accounts of the same analytic (and KPI) share one available budget
+            if (analytic_id, template_lines) in checked:
+                continue
+            checked.add((analytic_id, template_lines))
+            rows = BudgetPeriod._get_budget_avaiable(analytic_id, template_lines)
             # Check kpi not valid for budgeting when control level analytic & kpi
-            data_budget = any(
-                query["amount_type"] == "10_budget" for query in query_data
-            )
-            if budget_period.control_level == "analytic_kpi" and not data_budget:
+            if by_kpi and not any(row["amount_type"] == "10_budget" for row in rows):
                 raise UserError(
-                    BudgetPeriod.env._(
+                    self.env._(
                         "Chosen KPI %s is not valid for budgeting",
                         template_lines.display_name,
                     )
                 )
             balance = sum(
-                q["amount"]
-                for q in query_data
-                if q["amount"] is not None and q["budget_period_id"] == budget_period.id
+                row["amount"] or 0.0
+                for row in rows
+                if row["budget_period_id"] == budget_period.id
             )
-            # Show a warning if the budget is not sufficient
-            if (
-                float_compare(
-                    balance,
-                    0.0,
-                    precision_rounding=company.currency_id.rounding,
+            if company.currency_id.compare_amounts(balance, 0.0) >= 0:
+                continue
+            # Show a warning, in the document currency, if the budget is not sufficient
+            balance = self._get_balance_currency(
+                company, balance, doc_currency, self.env.context.get("date_commit")
+            )
+            name = self.env["account.analytic.account"].browse(analytic_id).display_name
+            if by_kpi:
+                name = f"{template_lines.display_name} & {name}"
+            warnings.append(
+                self.env._(
+                    "%(analytic_name)s, will result in %(formatted_balance)s",
+                    analytic_name=name,
+                    formatted_balance=format_amount(self.env, balance, doc_currency),
                 )
-                == -1
-            ):
-                # Convert the balance to the document currency
-                balance_currency = BudgetPeriod._get_balance_currency(
-                    company, balance, doc_currency, date_commit
-                )
-                fomatted_balance = format_amount(
-                    BudgetPeriod.env, balance_currency, doc_currency
-                )
-                analytic_name = Analytic.browse(analytic_id).display_name
-                if budget_period.control_level == "analytic_kpi":
-                    analytic_name = f"{template_lines.display_name} & {analytic_name}"
-                warnings.append(
-                    BudgetPeriod.env._(
-                        "%(analytic_name)s, will result in %(formatted_balance)s",
-                        analytic_name=analytic_name,
-                        formatted_balance=fomatted_balance,
-                    )
-                )
-        return list(set(warnings))
+            )
+        return warnings
 
     @api.model
     def get_budget_info_from_dataset(self, query, dataset):

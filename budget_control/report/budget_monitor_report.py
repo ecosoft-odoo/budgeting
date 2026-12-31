@@ -72,10 +72,8 @@ class BudgetMonitorReport(models.Model):
                     OR a.date BETWEEN own_period.bm_date_from
                         AND own_period.bm_date_to
                 )
-            -- Other rows take the fiscal period of their date: the period of
-            -- the document company, or of a parent
-            LEFT JOIN res_company source_company
-                ON source_company.id = a.source_company_id
+            -- Other rows take the fiscal period of their date, for the
+            -- document company
             LEFT JOIN (
                 SELECT period.id, period.bm_date_from, period.bm_date_to,
                     array_agg(pc.company_id) FILTER (
@@ -93,9 +91,7 @@ class BudgetMonitorReport(models.Model):
                     AND fiscal_period.bm_date_to
                 AND (
                     fiscal_period.company_ids IS NULL
-                    OR fiscal_period.company_ids && string_to_array(
-                        rtrim(source_company.parent_path, '/'), '/'
-                    )::integer[]
+                    OR a.source_company_id = ANY(fiscal_period.company_ids)
                 )
             """,
             table=self._get_sql(),

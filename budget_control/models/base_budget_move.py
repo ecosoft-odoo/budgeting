@@ -546,8 +546,8 @@ class BudgetDoclineMixin(models.AbstractModel):
 
     def _update_budget_commitment(self, budget_vals, analytic, reverse=False):
         self.ensure_one()
-        # Document company
-        document_company = self[self._doc_rel].company_id
+        # Document company: a user of a branch may not read its parent companies
+        document_company = self[self._doc_rel].company_id.sudo()
         account = self.account_id
         budget_moves = self[self._budget_field()]
         date_commit = budget_vals.get(
@@ -1162,39 +1162,6 @@ class BudgetDoclineMixin(models.AbstractModel):
     def _can_batch_budget_precommit(self):
         """Opt in only when batch precommit matches commit_budget() semantics."""
         return False
-
-    def _create_precommit_budget_moves_batch(self):
-        """Create temporary forced commitments and preserve per-line dates."""
-        doclines = self.sudo()
-        reset_date_lines = doclines.filtered(lambda line: not line.date_commit)
-        force_doclines = doclines.with_context(force_commit=True)
-
-        for line in force_doclines:
-            if line._check_required_analytic():
-                raise UserError(self.env._("Please fill analytic account."))
-
-        force_doclines.prepare_commit_batch()
-        to_commit = force_doclines.filtered("can_commit")
-        not_to_commit = force_doclines - to_commit
-        if not_to_commit:
-            not_to_commit.mapped(not_to_commit._budget_field()).unlink()
-
-        budget_vals = []
-        move_period_dates = []
-        # Look up each budget control once for the whole batch
-        for line in to_commit.with_context(_budget_control_cache={}):
-            line_vals = line._prepare_commit_vals()
-            budget_vals.extend(line_vals)
-            move_period_dates.extend([line.date_commit] * len(line_vals))
-        if not budget_vals:
-            return force_doclines.env[force_doclines._budget_model()], reset_date_lines
-
-        budget_moves = force_doclines.env[force_doclines._budget_model()].create(
-            budget_vals
-        )
-        period_dates = dict(zip(budget_moves.ids, move_period_dates, strict=False))
-        to_commit._update_template_line_batch(budget_moves, period_dates=period_dates)
-        return budget_moves, reset_date_lines
 
     def _required_fields_to_commit(self):
         return [self._budget_analytic_field]
