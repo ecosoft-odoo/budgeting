@@ -1,9 +1,10 @@
 [project]
 name = "odoo-addons-ecosoft-odoo-budgeting"
-version = "20.0.20261210.0"
+version = "20.0.20261231.0"
 dependencies = [
     "odoo-addon-base_budget==20.0.*",
     "odoo-addon-base_budget_activity==20.0.*",
+    "odoo-addon-base_tier_validation_check_budget==20.0.*",
     "odoo-addon-budget_activity==20.0.*",
     "odoo-addon-budget_activity_purchase==20.0.*",
     "odoo-addon-budget_control==20.0.*",
