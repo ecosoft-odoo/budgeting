@@ -1051,3 +1051,30 @@ class TestBudgetControlPurchase(get_budget_common_class()):
         purchase, bill = bill_purchase([0.0])
         self.assertEqual(bill.state, "posted")
         self.assertFalse(moves(purchase))
+
+    @freeze_time("2001-02-01")
+    def test_15_purchase_confirmed_after_forward(self):
+        """A forward carries the commitments before its date only: an order
+        confirmed again after it is committed at its new date."""
+        purchase = self._create_purchase(
+            [
+                {
+                    "product_id": self.product1,
+                    "product_qty": 1,
+                    "price_unit": 300,
+                    "analytic_distribution": {str(self.costcenter1.id): 100},
+                }
+            ]
+        )
+        purchase.with_context(force_date_commit=purchase.date_order).button_confirm()
+        period2 = self._create_period(self.year + 1)
+        self._forward_commitments(period2).action_budget_commit_forward()
+        carried = {(period2, self.costcenter1, "30_po_commit"): -300.0}
+        self.assertEqual(self._get_consumptions(self.costcenter1), carried)
+        purchase.button_cancel()
+        purchase.button_draft()
+        self.assertFalse(self._get_consumptions(self.costcenter1))
+        date = f"{self.year + 1}-02-01"
+        purchase.with_context(force_date_commit=date).button_confirm()
+        self.assertEqual(self._get_consumptions(self.costcenter1), carried)
+        self.assertEqual(str(purchase.budget_move_ids.date), date)

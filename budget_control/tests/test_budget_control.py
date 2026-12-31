@@ -3212,12 +3212,12 @@ class TestBudgetControl(get_budget_common_class()):
         modules add their sources in."""
         Monitor = self.env["budget.monitor.report"]
         sources = Monitor._get_consumed_sources() + [
-            {"model": ("account.move", "Test"), "type": ("30_test_commit", "Test")}
+            {"model": ("account.move", "Test"), "type": ("79_test_commit", "Test")}
         ]
         with patch.object(type(Monitor), "_get_consumed_sources", lambda _: sources):
             keys = Monitor._fields["amount_type"].get_values(self.env)
         self.assertEqual(keys, sorted(keys))
-        self.assertEqual(keys[-2:], ["30_test_commit", "80_actual"])
+        self.assertEqual(keys[-2:], ["79_test_commit", "80_actual"])
 
     @freeze_time("2001-02-01")
     def test_49_budget_transfer_lifetime(self):
