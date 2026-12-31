@@ -562,12 +562,16 @@ root plan without Control Budget, so they can be grouped by it,
 e.g. by Fund. The account of a controlled plan is the Analytic
 Account of the move. Control Budget cannot change once budget moves
 use the plan.</li>
-<li>Budgets follow the company of their analytic account, as in Odoo:
-an analytic account without company can be used by every company,
-one with a company by that company and its branches. To share a
-budget between some companies only, use an analytic account without
-company and set the <strong>Allowed Companies</strong> of its budget control
-sheet; documents of other companies cannot consume it.</li>
+<li>Budgets follow the company of their analytic account: the budget of
+an analytic account with a company is for that company only, the
+one of an analytic account without company for every company. To
+share a budget between some companies only, use an analytic account
+without company and set the <strong>Allowed Companies</strong> of its budget
+control sheet; documents of other companies cannot consume it.</li>
+<li>A branch is not controlled by the budget of its parent company. To
+control both together, add the branch to the <strong>Companies</strong> of the
+budget period, unless it is empty (all companies), and to the
+<strong>Allowed Companies</strong> of the budget control sheets.</li>
 </ul>
 </li>
 <li><p class="first">Create new Budget KPI</p>
@@ -699,7 +703,9 @@ balance remain available for their complete duration.</p>
 hooks.</p>
 <p><strong>Document lines</strong> inherit <tt class="docutils literal">budget.docline.mixin</tt> and set
 <tt class="docutils literal">_budget_move_model</tt>, <tt class="docutils literal">_doc_rel</tt> and <tt class="docutils literal">_budget_date_commit_fields</tt>
-(<tt class="docutils literal">_budget_analytic_field</tt> is <tt class="docutils literal">analytic_distribution</tt> by default).</p>
+(<tt class="docutils literal">_budget_analytic_field</tt> is <tt class="docutils literal">analytic_distribution</tt> by default).
+Documents without lines, e.g. expenses, leave <tt class="docutils literal">_doc_rel</tt> out: read the
+document with <tt class="docutils literal">_get_budget_document()</tt>, not <tt class="docutils literal">line[line._doc_rel]</tt>.</p>
 <ul class="simple">
 <li>A row of the analytic distribution commits one budget analytic, an
 account of a plan with Control Budget, with its full percentage. In
@@ -735,6 +741,10 @@ object. Extensions adding filters to it also override
 <li><tt class="docutils literal">_get_analytic_budget_control(analytic, date_commit, company)</tt> of
 document lines gives the budget control sheet; its <tt class="docutils literal">currency_id</tt>
 replaces <tt class="docutils literal">_get_analytic_budget_currency()</tt>.</li>
+<li><tt class="docutils literal">_uncommit_origin_budget(doclines, doc_type)</tt> returns the
+commitments of the documents the lines come from, for
+<tt class="docutils literal">check_budget_precommit()</tt>, e.g. the expenses of a journal entry
+before it is posted.</li>
 <li>Budget Constraints run a server action with <tt class="docutils literal">doclines</tt> in context,
 whose <tt class="docutils literal">action</tt> is the list of error messages.</li>
 </ul>

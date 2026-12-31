@@ -637,7 +637,7 @@ class BudgetCommitForwardLine(models.Model):
         for line in self.sudo():
             dimensions = line.to_dimension_ids
             docline = line.document_id
-            company = docline[docline._doc_rel].company_id
+            company = docline._get_budget_document().company_id
             if (
                 len(dimensions.root_plan_id) < len(dimensions)
                 or dimensions.root_plan_id.filtered("control_budget")
@@ -665,7 +665,7 @@ class BudgetCommitForwardLine(models.Model):
         analytic = self.to_analytic_account_id
         period = self.forward_id.to_budget_period_id
         docline = self.document_id
-        company = docline[docline._doc_rel].company_id
+        company = docline._get_budget_document().company_id
         if not analytic._is_forward_target(period):
             return self.env._(
                 "%(line)s: %(analytic)s cannot take commitments of %(period)s: "

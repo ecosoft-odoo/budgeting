@@ -222,7 +222,7 @@ class BudgetPeriod(models.Model):
                 BudgetPeriod._group_doclines_by_analytic(doclines)
             )
             for company, lines in analytic_doclines.grouped(
-                lambda line: line[line._doc_rel].company_id
+                lambda line: line._get_budget_document().company_id
             ).items()
         ]
         for analytic_id, company, aa_doclines in company_groups:
@@ -294,10 +294,16 @@ class BudgetPeriod(models.Model):
             else:
                 for line in commit_lines:
                     line.commit_budget()
-            # The origin document (PO) is returned at the date_commit just set
-            if doc_type == "account":
-                commit_lines.uncommit_purchase_budget()
+            self._uncommit_origin_budget(commit_lines, doc_type)
             self.check_budget(doclines, doc_type=doc_type)
+
+    @api.model
+    def _uncommit_origin_budget(self, doclines, doc_type):
+        """Return the commitments of the documents ``doclines`` come from, e.g.
+        the purchase orders of a bill, for the precommit check: at the
+        date_commit it just set. To extend by the modules of these documents."""
+        if doc_type == "account":
+            doclines.uncommit_purchase_budget()
 
     @api.model
     def check_over_returned_budget(self, docline, reverse=False):

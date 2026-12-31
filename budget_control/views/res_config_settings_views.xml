@@ -42,7 +42,7 @@
                         </setting>
                         <setting
                             id="budget_control_expense"
-                            help="Enable budget commitment on expense sheet."
+                            help="Enable budget commitment on expenses."
                         >
                             <field name="module_budget_control_expense" />
                         </setting>

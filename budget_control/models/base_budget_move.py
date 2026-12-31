@@ -140,7 +140,7 @@ class BudgetDoclineMixinBase(models.AbstractModel):
     _budget_date_commit_fields = []  # Date used for budget commitment
     _budget_move_model = False  # account.budget.move
     _budget_move_field = "budget_move_ids"
-    _doc_rel = False  # Reference to header object of docline
+    _doc_rel = False  # Reference to header object of docline, if it has one
     _no_date_commit_states = [
         "draft",
         "cancel",
@@ -249,6 +249,11 @@ class BudgetDoclineMixinBase(models.AbstractModel):
                 list(self._get_budget_analytic_percents(analytics))
             )
         return analytics
+
+    def _get_budget_document(self):
+        """Document of the docline: its header, or itself if it has none
+        (no ``_doc_rel``), e.g. an expense."""
+        return self[self._doc_rel] if self._doc_rel else self
 
 
 class BudgetDoclineMixin(models.AbstractModel):
@@ -406,7 +411,7 @@ class BudgetDoclineMixin(models.AbstractModel):
         line_analytics = {}  # line: [(analytic, budget period ids)]
         period_analytic_ids = defaultdict(set)  # budget period ids: analytic ids
         for rec in self:
-            company = rec[rec._doc_rel].company_id
+            company = rec._get_budget_document().company_id
             line_analytics[rec] = []
             for analytic_id in line_analytic_ids[rec]:
                 analytic = analytics_by_id[analytic_id]
@@ -547,7 +552,7 @@ class BudgetDoclineMixin(models.AbstractModel):
     def _update_budget_commitment(self, budget_vals, analytic, reverse=False):
         self.ensure_one()
         # Document company: a user of a branch may not read its parent companies
-        document_company = self[self._doc_rel].company_id.sudo()
+        document_company = self._get_budget_document().company_id.sudo()
         account = self.account_id
         budget_moves = self[self._budget_field()]
         date_commit = budget_vals.get(
@@ -650,7 +655,7 @@ class BudgetDoclineMixin(models.AbstractModel):
         self.ensure_one()
         BudgetPeriod = (
             self.env["budget.period"]
-            .with_company(self[self._doc_rel].company_id)
+            .with_company(self._get_budget_document().company_id)
             .with_context(budget_analytic_id=budget_move.analytic_account_id.id)
         )
         budget_period = BudgetPeriod._get_eligible_budget_period(self.date_commit)
@@ -857,21 +862,24 @@ class BudgetDoclineMixin(models.AbstractModel):
         ForwardLine = doclines.env["budget.commit.forward.line"]
         BudgetPeriod = doclines.env["budget.period"]
         for docline in doclines:
-            if not docline.fwd_analytic_distribution or not docline.fwd_date_commit:
-                continue
-            if (
-                docline[doclines._budget_analytic_field]
-                == docline.fwd_analytic_distribution
-                and docline.date_commit == docline.fwd_date_commit
-            ):  # no forward to same date
+            if not (
+                docline.fwd_analytic_distribution
+                and docline.fwd_date_commit
+                and docline.date_commit
+            ):
                 continue
             # Forwards are done before their documents are recomputed, and
-            # a document can be forwarded more than once.
-            fwd_lines = ForwardLine.search(doclines._get_domain_fwd_line(docline))
+            # a document can be forwarded more than once. The forwards to a
+            # date before its commitment carried a former one, e.g. of an
+            # order canceled and confirmed again since.
+            fwd_lines = ForwardLine.search(
+                doclines._get_domain_fwd_line(docline)
+                + [("forward_id.to_date_commit", ">", docline.date_commit)]
+            )
             for fwd_line in fwd_lines:
                 # find last date of carry forward
                 budget_period = BudgetPeriod.with_company(
-                    docline[docline._doc_rel].company_id
+                    docline._get_budget_document().company_id
                 )._get_eligible_budget_period(fwd_line.date_commit)
                 # create commitment carry (credit)
                 budget_move = docline.with_context(
@@ -1086,7 +1094,7 @@ class BudgetDoclineMixin(models.AbstractModel):
             force_date = fields.Date.to_date(force_date)
         eligible = self.filtered(
             lambda line: (
-                line[line._doc_rel].state not in line._no_date_commit_states
+                line._get_budget_document().state not in line._no_date_commit_states
                 or self.env.context.get("force_commit")
             )
         )
@@ -1176,7 +1184,7 @@ class BudgetDoclineMixin(models.AbstractModel):
         """Company of the document of the line, whose budget settings apply,
         whatever the current company."""
         self.ensure_one()
-        return self[self._doc_rel].company_id or self.env.company
+        return self._get_budget_document().company_id or self.env.company
 
     def _get_included_tax(self):
         """Taxes included in the budget of the line, when its company includes
@@ -1234,11 +1242,10 @@ class BudgetDoclineMixin(models.AbstractModel):
 
     def prepare_commit(self):
         self.ensure_one()
-        if self[
-            self._doc_rel
-        ].state not in self._no_date_commit_states or self.env.context.get(
-            "force_commit"
-        ):  # precommit case
+        if (
+            self._get_budget_document().state not in self._no_date_commit_states
+            or self.env.context.get("force_commit")  # precommit case
+        ):
             self._set_date_commit()
             if self.can_commit:  # Check only the can_commit lines
                 self._check_date_commit()  # Testing only, can be removed when stable

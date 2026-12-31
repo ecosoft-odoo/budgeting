@@ -229,12 +229,17 @@ Followings are sample steps to start with,
      Account of the move. Control Budget cannot change once budget moves
      use the plan.
 
-   - Budgets follow the company of their analytic account, as in Odoo:
-     an analytic account without company can be used by every company,
-     one with a company by that company and its branches. To share a
-     budget between some companies only, use an analytic account without
-     company and set the **Allowed Companies** of its budget control
-     sheet; documents of other companies cannot consume it.
+   - Budgets follow the company of their analytic account: the budget of
+     an analytic account with a company is for that company only, the
+     one of an analytic account without company for every company. To
+     share a budget between some companies only, use an analytic account
+     without company and set the **Allowed Companies** of its budget
+     control sheet; documents of other companies cannot consume it.
+
+   - A branch is not controlled by the budget of its parent company. To
+     control both together, add the branch to the **Companies** of the
+     budget period, unless it is empty (all companies), and to the
+     **Allowed Companies** of the budget control sheets.
 
 1. Create new Budget KPI
 
@@ -367,6 +372,8 @@ hooks.
 **Document lines** inherit ``budget.docline.mixin`` and set
 ``_budget_move_model``, ``_doc_rel`` and ``_budget_date_commit_fields``
 (``_budget_analytic_field`` is ``analytic_distribution`` by default).
+Documents without lines, e.g. expenses, leave ``_doc_rel`` out: read the
+document with ``_get_budget_document()``, not ``line[line._doc_rel]``.
 
 - A row of the analytic distribution commits one budget analytic, an
   account of a plan with Control Budget, with its full percentage. In
@@ -403,6 +410,10 @@ data of the module, as ``data/analytic_plan_data.xml`` does.
 - ``_get_analytic_budget_control(analytic, date_commit, company)`` of
   document lines gives the budget control sheet; its ``currency_id``
   replaces ``_get_analytic_budget_currency()``.
+- ``_uncommit_origin_budget(doclines, doc_type)`` returns the
+  commitments of the documents the lines come from, for
+  ``check_budget_precommit()``, e.g. the expenses of a journal entry
+  before it is posted.
 - Budget Constraints run a server action with ``doclines`` in context,
   whose ``action`` is the list of error messages.
 

@@ -4,6 +4,8 @@ hooks.
 **Document lines** inherit `budget.docline.mixin` and set
 `_budget_move_model`, `_doc_rel` and `_budget_date_commit_fields`
 (`_budget_analytic_field` is `analytic_distribution` by default).
+Documents without lines, e.g. expenses, leave `_doc_rel` out: read the
+document with `_get_budget_document()`, not `line[line._doc_rel]`.
 
 - A row of the analytic distribution commits one budget analytic, an
   account of a plan with Control Budget, with its full percentage. In
@@ -38,6 +40,9 @@ of the module, as `data/analytic_plan_data.xml` does.
 - `_get_analytic_budget_control(analytic, date_commit, company)` of
   document lines gives the budget control sheet; its `currency_id`
   replaces `_get_analytic_budget_currency()`.
+- `_uncommit_origin_budget(doclines, doc_type)` returns the commitments
+  of the documents the lines come from, for `check_budget_precommit()`,
+  e.g. the expenses of a journal entry before it is posted.
 - Budget Constraints run a server action with `doclines` in context,
   whose `action` is the list of error messages.
 
