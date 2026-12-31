@@ -321,6 +321,16 @@ class TestBudgetControl(get_budget_common_class()):
         bill1 = self._create_simple_bill(analytic_distribution, self.account_kpi1, 401)
         with self.assertRaises(UserError):
             bill1.action_post()
+        # Purchase receipts consume the budget as bills do, and are checked too
+        receipt = self._create_invoice(
+            "in_receipt",
+            self.vendor,
+            fields.Date.today(),
+            analytic_distribution,
+            [{"account": self.account_kpi1.id, "price_unit": 401}],
+        )
+        with self.assertRaisesRegex(UserError, "Budget not sufficient"):
+            receipt.action_post()
 
     @freeze_time("2001-02-01")
     def test_08_control_level_analytic(self):
