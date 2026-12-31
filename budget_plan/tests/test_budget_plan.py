@@ -220,6 +220,9 @@ class TestBudgetPlan(BudgetControlCommon):
 
     def test_06_budget_plan_uses_only_fiscal_analytics(self):
         companies = self.env.company | self.company_b
+        branch = self.env["res.company"].create(
+            {"name": "Branch (test_06)", "parent_id": self.env.company.id}
+        )
         analytic_model = self.Analytic.with_context(allowed_company_ids=companies.ids)
         fiscal_analytic = analytic_model.create(
             {
@@ -251,7 +254,7 @@ class TestBudgetPlan(BudgetControlCommon):
             {
                 "name": "Fiscal-only Budget Plan",
                 "budget_period_id": self.budget_period.id,
-                "company_ids": [Command.set(self.env.company.ids)],
+                "company_ids": [Command.set((self.env.company | branch).ids)],
             }
         )
 
@@ -266,6 +269,13 @@ class TestBudgetPlan(BudgetControlCommon):
         plan.action_create_update_budget_control()
         self.assertEqual(plan.budget_control_ids.analytic_account_id, fiscal_analytic)
         self.assertEqual(plan.budget_control_ids.budget_scope, "fiscal")
+        # The budget is shared by the companies of the plan, a branch only when
+        # the plan lists it
+        self.assertEqual(plan.budget_control_ids.company_ids, plan.company_ids)
+        plan.action_create_update_budget_control()
+        plan.budget_control_ids.company_ids = self.env.company
+        with self.assertRaisesRegex(UserError, "is not shared with all the companies"):
+            plan.action_create_update_budget_control()
 
         with (
             self.assertRaisesRegex(ValidationError, "only Fiscal analytics"),

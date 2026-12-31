@@ -117,11 +117,12 @@ class AccountMove(models.Model):
     def _filtered_move_check_budget(self):
         """For hooks, default check budget following
         - Vedor Bills
+        - Purchase Receipts
         - Customer Refund
         - Journal Entries
         """
         return self.filtered_domain(
-            [("move_type", "in", ["in_invoice", "out_refund", "entry"])]
+            [("move_type", "in", ["in_invoice", "in_receipt", "out_refund", "entry"])]
         )
 
     def action_post(self):
