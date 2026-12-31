@@ -32,7 +32,9 @@ class BudgetPeriod(models.Model):
         # if doctype is expense, check special control too.
         if doc_type == "expense":
             return budget_period.filtered(
-                lambda bp: (bp.control_budget and bp.expense)
-                or (not bp.control_budget and bp.expense)
+                lambda bp: (
+                    (bp.control_budget and bp.expense)
+                    or (not bp.control_budget and bp.expense)
+                )
             )
         return budget_period
