@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<odoo>
+    <record id="view_hr_expense_sheet_form" model="ir.ui.view">
+        <field name="name">hr.expense.sheet.form</field>
+        <field name="model">hr.expense.sheet</field>
+        <field name="inherit_id" ref="hr_expense_sheet.view_hr_expense_sheet_form" />
+        <field name="arch" type="xml">
+            <xpath
+                expr="//field[@name='expense_line_ids']/list/field[@name='analytic_distribution']"
+                position="after"
+            >
+                <field
+                    name="json_budget_popover"
+                    optional="show"
+                    nolabel="1"
+                    string="Budget Figure"
+                    width="12px"
+                    widget="budget_popover"
+                    groups="budget_control.group_budget_control_user"
+                />
+            </xpath>
+            <page name="expenses" position="after">
+                <page
+                    string="Budget Commitment"
+                    name="budget_commit"
+                    invisible="not budget_move_ids"
+                >
+                    <div class="d-flex justify-content-end" name="buttons">
+                        <button
+                            type="object"
+                            name="recompute_budget_move"
+                            string="Recompute"
+                            icon="refresh"
+                            groups="budget_control.group_budget_control_manager"
+                        />
+                        <button
+                            type="object"
+                            name="close_budget_move"
+                            string="Close Budget"
+                            icon="cancel"
+                            icon_class="oi-filled"
+                            groups="budget_control.group_budget_control_manager"
+                        />
+                    </div>
+                    <field name="budget_move_ids" readonly="1">
+                        <list>
+                            <field name="expense_id" />
+                            <field name="move_id" />
+                            <field name="date" />
+                            <field name="analytic_plan" optional="show" />
+                            <field name="analytic_account_id" optional="show" />
+                            <field name="write_uid" optional="hide" />
+                            <field name="write_date" optional="hide" />
+                            <field name="note" optional="show" />
+                            <field name="debit" sum="Total Debit" />
+                            <field name="credit" sum="Total Credit" />
+                        </list>
+                    </field>
+                </page>
+            </page>
+        </field>
+    </record>
+</odoo>

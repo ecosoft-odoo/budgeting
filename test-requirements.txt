@@ -1,1 +1,1 @@
-odoo-addon-web_widget_x2many_2d_matrix @ git+https://github.com/OCA/web.git@refs/pull/3738/head#subdirectory=web_widget_x2many_2d_matrix
+odoo-addon-hr_expense_sheet @ git+https://github.com/OCA/hr-expense.git@refs/pull/414/head#subdirectory=hr_expense_sheet
